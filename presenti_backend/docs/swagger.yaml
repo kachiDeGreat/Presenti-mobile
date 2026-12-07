@@ -1,0 +1,1981 @@
+basePath: /
+definitions:
+  auth.AuthSessionResponse:
+    properties:
+      access_token:
+        type: string
+      expires_in:
+        description: ExpiresIn is the access token lifetime in seconds.
+        type: integer
+      refresh_expires_at:
+        type: string
+      refresh_expires_in:
+        description: |-
+          RefreshExpiresIn is the refresh token lifetime in seconds. This is the
+          value that reflects remember_me: 24 hours by default, 30 days when set.
+        type: integer
+      refresh_token:
+        type: string
+      token_type:
+        type: string
+      user:
+        $ref: '#/definitions/models.User'
+    type: object
+  auth.ForgotPasswordRequest:
+    properties:
+      email:
+        maxLength: 254
+        type: string
+    required:
+    - email
+    type: object
+  auth.GoogleLoginRequest:
+    properties:
+      id_token:
+        type: string
+      role:
+        description: Role is only honoured when the account is created by this request.
+        enum:
+        - workforce_member
+        - field_admin
+        type: string
+    required:
+    - id_token
+    type: object
+  auth.LoginRequest:
+    properties:
+      email:
+        maxLength: 254
+        type: string
+      password:
+        maxLength: 72
+        minLength: 8
+        type: string
+      remember_me:
+        type: boolean
+    required:
+    - email
+    - password
+    type: object
+  auth.LogoutRequest:
+    properties:
+      refresh_token:
+        type: string
+    required:
+    - refresh_token
+    type: object
+  auth.RefreshRequest:
+    properties:
+      refresh_token:
+        type: string
+    required:
+    - refresh_token
+    type: object
+  auth.RegisterRequest:
+    properties:
+      email:
+        maxLength: 254
+        type: string
+      first_name:
+        maxLength: 50
+        minLength: 2
+        type: string
+      last_name:
+        maxLength: 50
+        minLength: 2
+        type: string
+      password:
+        maxLength: 72
+        minLength: 12
+        type: string
+      role:
+        enum:
+        - workforce_member
+        - field_admin
+        type: string
+    required:
+    - email
+    - first_name
+    - last_name
+    - password
+    - role
+    type: object
+  auth.ResendVerificationRequest:
+    properties:
+      email:
+        maxLength: 254
+        type: string
+    required:
+    - email
+    type: object
+  auth.ResetPasswordRequest:
+    properties:
+      password:
+        maxLength: 72
+        minLength: 12
+        type: string
+      token:
+        type: string
+    required:
+    - password
+    - token
+    type: object
+  auth.VerifyOtpRequest:
+    properties:
+      code:
+        maxLength: 6
+        minLength: 6
+        type: string
+      email:
+        maxLength: 254
+        type: string
+    required:
+    - code
+    - email
+    type: object
+  auth.VerifyTokenRequest:
+    properties:
+      email:
+        maxLength: 254
+        type: string
+      token:
+        type: string
+    required:
+    - email
+    - token
+    type: object
+  handlers.AddDepartmentRequest:
+    properties:
+      name:
+        maxLength: 80
+        minLength: 1
+        type: string
+    required:
+    - name
+    type: object
+  handlers.BeaconInput:
+    properties:
+      ssid_hint:
+        type: string
+      target_bssid:
+        type: string
+    type: object
+  handlers.ClockInRequest:
+    properties:
+      biometric_verified:
+        type: boolean
+      bssid:
+        maxLength: 32
+        type: string
+      client_punch_id:
+        maxLength: 128
+        type: string
+      device_id:
+        maxLength: 128
+        type: string
+      face_confidence:
+        maximum: 1
+        minimum: 0
+        type: number
+      face_verified:
+        type: boolean
+      latitude:
+        maximum: 90
+        minimum: -90
+        type: number
+      longitude:
+        maximum: 180
+        minimum: -180
+        type: number
+      organization_id:
+        type: string
+      punched_at:
+        type: string
+    type: object
+  handlers.ClockOutRequest:
+    properties:
+      bssid:
+        maxLength: 32
+        type: string
+      client_punch_id:
+        maxLength: 128
+        type: string
+      device_id:
+        maxLength: 128
+        type: string
+      latitude:
+        maximum: 90
+        minimum: -90
+        type: number
+      longitude:
+        maximum: 180
+        minimum: -180
+        type: number
+      organization_id:
+        type: string
+      signed_out_at:
+        type: string
+    type: object
+  handlers.CreateOrganizationRequest:
+    properties:
+      beacon:
+        $ref: '#/definitions/handlers.BeaconInput'
+      branch:
+        maxLength: 120
+        type: string
+      city:
+        maxLength: 120
+        type: string
+      code:
+        maxLength: 20
+        minLength: 4
+        type: string
+      country:
+        maxLength: 56
+        minLength: 2
+        type: string
+      departments:
+        items:
+          type: string
+        type: array
+      geo:
+        $ref: '#/definitions/handlers.GeoInput'
+      name:
+        maxLength: 120
+        minLength: 2
+        type: string
+      phone:
+        maxLength: 30
+        type: string
+      region:
+        maxLength: 120
+        type: string
+      schedule:
+        $ref: '#/definitions/models.Schedule'
+      timezone:
+        maxLength: 64
+        type: string
+      verification_mode:
+        enum:
+        - HYBRID
+        - GEOFENCE_ONLY
+        type: string
+    required:
+    - code
+    - country
+    - name
+    - schedule
+    type: object
+  handlers.EnrollFaceRequest:
+    properties:
+      face_embedding:
+        description: FaceEmbedding is optional; the client computes it on device.
+        items:
+          type: integer
+        type: array
+      face_photo_url:
+        type: string
+    required:
+    - face_photo_url
+    type: object
+  handlers.GeoInput:
+    properties:
+      latitude:
+        type: number
+      longitude:
+        type: number
+      radius_meters:
+        type: integer
+    required:
+    - latitude
+    - longitude
+    type: object
+  handlers.JoinOrganizationRequest:
+    properties:
+      department:
+        maxLength: 80
+        type: string
+      org_code:
+        maxLength: 20
+        minLength: 4
+        type: string
+    required:
+    - org_code
+    type: object
+  handlers.SyncRequest:
+    properties:
+      punches:
+        items:
+          $ref: '#/definitions/handlers.ClockInRequest'
+        maxItems: 100
+        type: array
+    required:
+    - punches
+    type: object
+  handlers.UpdateAnchorsRequest:
+    properties:
+      beacon:
+        $ref: '#/definitions/handlers.BeaconInput'
+      geo:
+        $ref: '#/definitions/handlers.GeoInput'
+      is_calibrated:
+        type: boolean
+      verification_mode:
+        enum:
+        - HYBRID
+        - GEOFENCE_ONLY
+        type: string
+    required:
+    - verification_mode
+    type: object
+  handlers.UpdateMemberRequest:
+    properties:
+      assigned_shift_id:
+        description: Send an empty string to clear the assigned shift.
+        maxLength: 40
+        type: string
+      department:
+        maxLength: 80
+        type: string
+      full_name:
+        maxLength: 120
+        minLength: 2
+        type: string
+      phone:
+        maxLength: 30
+        type: string
+    type: object
+  handlers.UpdateMemberStatusRequest:
+    properties:
+      flag_reason:
+        maxLength: 500
+        type: string
+      status:
+        enum:
+        - ACTIVE
+        - SUSPENDED
+        - BLOCKED
+        type: string
+    required:
+    - status
+    type: object
+  handlers.UpdateOrganizationRequest:
+    properties:
+      branch:
+        maxLength: 120
+        type: string
+      city:
+        maxLength: 120
+        type: string
+      code:
+        maxLength: 20
+        minLength: 4
+        type: string
+      country:
+        maxLength: 56
+        minLength: 2
+        type: string
+      name:
+        maxLength: 120
+        minLength: 2
+        type: string
+      phone:
+        maxLength: 30
+        type: string
+      region:
+        maxLength: 120
+        type: string
+      schedule:
+        $ref: '#/definitions/models.Schedule'
+      timezone:
+        maxLength: 64
+        type: string
+    required:
+    - country
+    - name
+    - schedule
+    - timezone
+    type: object
+  models.AttendanceResponse:
+    properties:
+      attendanceStatus:
+        type: string
+      bssidDetected:
+        type: string
+      clientPunchId:
+        type: string
+      deviceId:
+        type: string
+      displayTime:
+        type: string
+      distanceMeters:
+        type: number
+      faceConfidence:
+        type: number
+      faceVerified:
+        type: boolean
+      id:
+        type: string
+      latitude:
+        type: number
+      longitude:
+        type: number
+      memberId:
+        type: string
+      punchedAt:
+        type: string
+      serviceDate:
+        type: string
+      signOutDisplayTime:
+        type: string
+      signedOutAt:
+        type: string
+      status:
+        type: string
+      verificationMethod:
+        type: string
+    type: object
+  models.BeaconConfig:
+    properties:
+      ssidHint:
+        type: string
+      targetBssid:
+        type: string
+      verificationMode:
+        type: string
+    type: object
+  models.DayWindow:
+    properties:
+      mandatory_sign_out:
+        type: boolean
+      on_time_cutoff:
+        type: string
+      sign_out_open:
+        type: string
+      window_open:
+        type: string
+    type: object
+  models.GeoFallback:
+    properties:
+      isCalibrated:
+        type: boolean
+      isConfigured:
+        type: boolean
+      latitude:
+        type: number
+      longitude:
+        type: number
+      radiusMeters:
+        type: integer
+    type: object
+  models.LoggedInResponse:
+    properties:
+      access_token:
+        type: string
+      expires_in:
+        description: ExpiresIn is the access token lifetime in seconds.
+        type: integer
+      refresh_expires_at:
+        type: string
+      refresh_expires_in:
+        description: |-
+          RefreshExpiresIn is the refresh token lifetime in seconds. This is the
+          value that reflects remember_me: 24 hours by default, 30 days when set.
+        type: integer
+      refresh_token:
+        type: string
+      token_type:
+        type: string
+    type: object
+  models.MemberResponse:
+    properties:
+      assignedShiftId:
+        type: string
+      boundDeviceId:
+        type: string
+      department:
+        type: string
+      email:
+        type: string
+      faceEnrolledAt:
+        type: string
+      flagReason:
+        type: string
+      fullName:
+        type: string
+      id:
+        type: string
+      isFaceEnrolled:
+        type: boolean
+      organizationId:
+        type: string
+      phone:
+        type: string
+      photoURL:
+        type: string
+      registeredAt:
+        type: string
+      role:
+        type: string
+      status:
+        type: string
+      tamperingStrikes:
+        type: integer
+    type: object
+  models.OrganizationResponse:
+    properties:
+      adminEmail:
+        type: string
+      adminName:
+        type: string
+      adminPhone:
+        type: string
+      beaconConfig:
+        $ref: '#/definitions/models.BeaconConfig'
+      branchName:
+        type: string
+      churchCode:
+        type: string
+      churchName:
+        type: string
+      city:
+        type: string
+      country:
+        type: string
+      createdAt:
+        type: string
+      departments:
+        items:
+          type: string
+        type: array
+      geoFallback:
+        $ref: '#/definitions/models.GeoFallback'
+      id:
+        type: string
+      isCalibrated:
+        type: boolean
+      region:
+        type: string
+      schedule:
+        $ref: '#/definitions/models.Schedule'
+      scheduleMode:
+        type: string
+      timezone:
+        type: string
+      verificationMode:
+        type: string
+    type: object
+  models.Schedule:
+    properties:
+      allow_late_check_in:
+        type: boolean
+      enable_multi_shift:
+        type: boolean
+      mandatory_sign_out:
+        type: boolean
+      mode:
+        type: string
+      on_time_cutoff:
+        type: string
+      per_day:
+        additionalProperties:
+          $ref: '#/definitions/models.DayWindow'
+        description: PER_DAY (EnableMultiShift == false)
+        type: object
+      per_day_shifts:
+        additionalProperties:
+          items:
+            type: string
+          type: array
+        type: object
+      service_days:
+        items:
+          type: integer
+        type: array
+      shifts:
+        description: SAME_DAILY / VARY_BY_DAY (EnableMultiShift == true)
+        items:
+          $ref: '#/definitions/models.Shift'
+        type: array
+      sign_out_open:
+        type: string
+      window_open:
+        description: UNIFIED (EnableMultiShift == false)
+        type: string
+    type: object
+  models.Shift:
+    properties:
+      cutoff:
+        type: string
+      enabled:
+        type: boolean
+      id:
+        type: string
+      name:
+        type: string
+      open:
+        type: string
+      require_sign_out_at_shift_end:
+        type: boolean
+      sign_out:
+        type: string
+    type: object
+  models.User:
+    properties:
+      active:
+        type: boolean
+      created_at:
+        type: string
+      email:
+        type: string
+      first_name:
+        type: string
+      id:
+        type: string
+      last_name:
+        type: string
+      phone_number:
+        type: string
+      role:
+        type: string
+      updated_at:
+        type: string
+      verified:
+        type: boolean
+    type: object
+  services.SyncResult:
+    properties:
+      accepted:
+        type: integer
+      failed:
+        type: integer
+      skipped:
+        type: integer
+    type: object
+host: localhost:8000
+info:
+  contact: {}
+  description: Presenti workforce attendance and presence verification API.
+  title: Presenti API
+  version: "1.0"
+paths:
+  /:
+    get:
+      description: Backwards-compatible API health endpoint.
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: API is healthy
+          schema:
+            additionalProperties: true
+            type: object
+      summary: Health check
+      tags:
+      - Health
+  /attendance/clock-in:
+    post:
+      consumes:
+      - application/json
+      description: Verifies presence (router BSSID or GPS geofence), enforces the
+        shift window and records the punch. Replaying the same client_punch_id is
+        a no-op.
+      parameters:
+      - description: Punch evidence
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/handlers.ClockInRequest'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Punch recorded
+          schema:
+            $ref: '#/definitions/models.AttendanceResponse'
+        "400":
+          description: Invalid request
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "409":
+          description: Already clocked in today
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "422":
+          description: Outside perimeter or attendance window closed
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      security:
+      - BearerAuth: []
+      summary: Clock in
+      tags:
+      - Attendance
+  /attendance/clock-out:
+    post:
+      consumes:
+      - application/json
+      description: Verifies presence and closes today's attendance record.
+      parameters:
+      - description: Sign-out evidence
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/handlers.ClockOutRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: Sign-out recorded
+          schema:
+            $ref: '#/definitions/models.AttendanceResponse'
+        "404":
+          description: No punch found for today
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "409":
+          description: Already signed out
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "422":
+          description: Outside perimeter or sign-out not open
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      security:
+      - BearerAuth: []
+      summary: Clock out
+      tags:
+      - Attendance
+  /attendance/mine:
+    get:
+      description: Returns the authenticated worker's attendance history for an organization.
+      parameters:
+      - description: Organization ID
+        in: query
+        name: organization_id
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: Attendance records
+          schema:
+            additionalProperties: true
+            type: object
+      security:
+      - BearerAuth: []
+      summary: My attendance history
+      tags:
+      - Attendance
+  /attendance/sync:
+    post:
+      consumes:
+      - application/json
+      description: Replays queued punches captured offline. Duplicates are skipped,
+        not failed.
+      parameters:
+      - description: Queued punches
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/handlers.SyncRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: Flush summary
+          schema:
+            $ref: '#/definitions/services.SyncResult'
+        "400":
+          description: Invalid request
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      security:
+      - BearerAuth: []
+      summary: Flush offline punches
+      tags:
+      - Attendance
+  /attendance/today:
+    get:
+      description: Returns today's attendance record for the authenticated worker.
+      parameters:
+      - description: Organization ID
+        in: query
+        name: organization_id
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: Punch
+          schema:
+            $ref: '#/definitions/models.AttendanceResponse'
+        "404":
+          description: No punch today
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      security:
+      - BearerAuth: []
+      summary: Today's punch
+      tags:
+      - Attendance
+  /auth/google:
+    post:
+      consumes:
+      - application/json
+      description: Verifies a Google ID token, links or creates the account, and returns
+        JWTs.
+      parameters:
+      - description: Google ID token
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/auth.GoogleLoginRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: Authentication successful
+          schema:
+            $ref: '#/definitions/auth.AuthSessionResponse'
+        "400":
+          description: Invalid request
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "401":
+          description: Invalid Google token
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "403":
+          description: Account disabled or email unverified
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "503":
+          description: Google sign-in is not configured
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      summary: Sign in with Google
+      tags:
+      - Authentication
+  /forgot-password:
+    post:
+      consumes:
+      - application/json
+      description: Sends a single-use password reset link if the account exists. Always
+        returns 200 to avoid account enumeration.
+      parameters:
+      - description: Account email
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/auth.ForgotPasswordRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: Request accepted
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "400":
+          description: Invalid request
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "500":
+          description: Internal server error
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      summary: Request a password reset
+      tags:
+      - Authentication
+  /livez:
+    get:
+      description: Returns 200 while the process is running.
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: Process is alive
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      summary: Liveness check
+      tags:
+      - Health
+  /login:
+    post:
+      consumes:
+      - application/json
+      description: Authenticate a user using email and password. Returns access and
+        refresh JWTs.
+      parameters:
+      - description: Login credentials
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/auth.LoginRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: Login successful
+          schema:
+            $ref: '#/definitions/models.LoggedInResponse'
+        "400":
+          description: Invalid request
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "401":
+          description: Invalid email or password
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "403":
+          description: Email not verified or account disabled
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "500":
+          description: Internal server error
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      summary: Login user
+      tags:
+      - Authentication
+  /logout:
+    post:
+      consumes:
+      - application/json
+      description: Revoke the supplied refresh token and terminate its session.
+      parameters:
+      - description: Refresh token
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/auth.LogoutRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: Logged out successfully
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "400":
+          description: Invalid request
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "401":
+          description: Invalid or revoked refresh token
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "500":
+          description: Internal server error
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      summary: Logout user
+      tags:
+      - Authentication
+  /members/{id}:
+    delete:
+      description: Deletes a membership from the organization (admin only).
+      parameters:
+      - description: Membership ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "204":
+          description: Member removed
+        "403":
+          description: Not an organization admin
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      security:
+      - BearerAuth: []
+      summary: Remove a member
+      tags:
+      - Members
+    get:
+      description: Returns a member profile. Members may read their own record; admins
+        may read any.
+      parameters:
+      - description: Membership ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: Member
+          schema:
+            $ref: '#/definitions/models.MemberResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "403":
+          description: Not allowed
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "404":
+          description: Member not found
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      security:
+      - BearerAuth: []
+      summary: Get a member
+      tags:
+      - Members
+    patch:
+      consumes:
+      - application/json
+      description: Updates a member's name, phone, department or assigned shift (admin
+        only).
+      parameters:
+      - description: Membership ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Fields to change
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/handlers.UpdateMemberRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: Updated member
+          schema:
+            $ref: '#/definitions/models.MemberResponse'
+        "400":
+          description: Invalid request or unknown shift
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "403":
+          description: Not an organization admin
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "404":
+          description: Member or department not found
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      security:
+      - BearerAuth: []
+      summary: Update a member
+      tags:
+      - Members
+  /members/{id}/face:
+    delete:
+      description: Removes the enrolled reference face (admin only).
+      parameters:
+      - description: Membership ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: Updated member
+          schema:
+            $ref: '#/definitions/models.MemberResponse'
+        "403":
+          description: Not an organization admin
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      security:
+      - BearerAuth: []
+      summary: Clear a member face
+      tags:
+      - Members
+    post:
+      consumes:
+      - application/json
+      description: Stores the reference face photo used for 1-to-1 attendance verification.
+      parameters:
+      - description: Membership ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Face reference
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/handlers.EnrollFaceRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: Updated member
+          schema:
+            $ref: '#/definitions/models.MemberResponse'
+        "400":
+          description: Invalid request
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "403":
+          description: Not allowed
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      security:
+      - BearerAuth: []
+      summary: Enroll a member face
+      tags:
+      - Members
+  /members/{id}/reset-device:
+    post:
+      description: Unbinds the hardware fingerprint so the worker can bind a new phone
+        (admin only).
+      parameters:
+      - description: Membership ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: Updated member
+          schema:
+            $ref: '#/definitions/models.MemberResponse'
+        "403":
+          description: Not an organization admin
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      security:
+      - BearerAuth: []
+      summary: Reset a member device binding
+      tags:
+      - Members
+  /members/{id}/status:
+    patch:
+      consumes:
+      - application/json
+      description: Suspends, blocks or reactivates a member (admin only).
+      parameters:
+      - description: Membership ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: New status
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/handlers.UpdateMemberStatusRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: Updated member
+          schema:
+            $ref: '#/definitions/models.MemberResponse'
+        "400":
+          description: Invalid request
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "403":
+          description: Not an organization admin
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      security:
+      - BearerAuth: []
+      summary: Update member status
+      tags:
+      - Members
+  /memberships/join:
+    post:
+      consumes:
+      - application/json
+      description: Adds the authenticated workforce member to an organization using
+        its join code.
+      parameters:
+      - description: Join details
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/handlers.JoinOrganizationRequest'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Membership created
+          schema:
+            $ref: '#/definitions/models.MemberResponse'
+        "400":
+          description: Invalid request
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "404":
+          description: Organization or department not found
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "409":
+          description: Already a member
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      security:
+      - BearerAuth: []
+      summary: Join an organization
+      tags:
+      - Members
+  /organization-codes/{code}:
+    get:
+      description: Confirms the organization a worker is about to join.
+      parameters:
+      - description: Organization join code
+        in: path
+        name: code
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: Organization
+          schema:
+            $ref: '#/definitions/models.OrganizationResponse'
+        "400":
+          description: Invalid request
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "404":
+          description: Organization not found
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      security:
+      - BearerAuth: []
+      summary: Look up an organization by code
+      tags:
+      - Organizations
+  /organizations:
+    post:
+      consumes:
+      - application/json
+      description: Creates an organization and registers the caller as its field admin.
+      parameters:
+      - description: Organization details
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/handlers.CreateOrganizationRequest'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Organization created
+          schema:
+            $ref: '#/definitions/models.OrganizationResponse'
+        "400":
+          description: Invalid request
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "401":
+          description: Unauthorized
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "403":
+          description: Account type cannot own an organization
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "409":
+          description: Organization code already in use
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "500":
+          description: Internal server error
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      security:
+      - BearerAuth: []
+      summary: Create an organization
+      tags:
+      - Organizations
+  /organizations/{id}:
+    get:
+      description: Returns an organization the caller belongs to.
+      parameters:
+      - description: Organization ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: Organization
+          schema:
+            $ref: '#/definitions/models.OrganizationResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "403":
+          description: Not a member
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "404":
+          description: Organization not found
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      security:
+      - BearerAuth: []
+      summary: Get an organization
+      tags:
+      - Organizations
+    patch:
+      consumes:
+      - application/json
+      description: 'Replaces the organization''s identity, location, contact and arrival
+        policy. Full replace: omitted optional fields are cleared. Anchors and departments
+        have their own endpoints.'
+      parameters:
+      - description: Organization ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Organization settings
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/handlers.UpdateOrganizationRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: Updated organization
+          schema:
+            $ref: '#/definitions/models.OrganizationResponse'
+        "400":
+          description: Invalid request or schedule
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "403":
+          description: Not an organization admin
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "409":
+          description: Organization code already in use
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      security:
+      - BearerAuth: []
+      summary: Update organization settings
+      tags:
+      - Organizations
+  /organizations/{id}/anchors:
+    patch:
+      consumes:
+      - application/json
+      description: Sets the GPS geofence and/or office router BSSID for an organization
+        (admin only).
+      parameters:
+      - description: Organization ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Anchor configuration
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/handlers.UpdateAnchorsRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: Updated organization
+          schema:
+            $ref: '#/definitions/models.OrganizationResponse'
+        "400":
+          description: Invalid request
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "403":
+          description: Not an organization admin
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      security:
+      - BearerAuth: []
+      summary: Update verification anchors
+      tags:
+      - Organizations
+  /organizations/{id}/attendance:
+    get:
+      description: Returns attendance for an organization, for a single day or a date
+        range (admin only).
+      parameters:
+      - description: Organization ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Service date (YYYY-MM-DD)
+        in: query
+        name: date
+        type: string
+      - description: Range start (YYYY-MM-DD)
+        in: query
+        name: from
+        type: string
+      - description: Range end (YYYY-MM-DD)
+        in: query
+        name: to
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: Attendance records
+          schema:
+            additionalProperties: true
+            type: object
+        "400":
+          description: Invalid date
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "403":
+          description: Not an organization admin
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      security:
+      - BearerAuth: []
+      summary: Organization attendance
+      tags:
+      - Attendance
+  /organizations/{id}/departments:
+    post:
+      consumes:
+      - application/json
+      description: Adds a department to an organization (admin only).
+      parameters:
+      - description: Organization ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Department name
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/handlers.AddDepartmentRequest'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Updated organization
+          schema:
+            $ref: '#/definitions/models.OrganizationResponse'
+        "400":
+          description: Invalid request
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "403":
+          description: Not an organization admin
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      security:
+      - BearerAuth: []
+      summary: Add a department
+      tags:
+      - Organizations
+  /organizations/{id}/members:
+    get:
+      description: Returns the member directory for an organization (admin only).
+      parameters:
+      - description: Organization ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Filter by ACTIVE, SUSPENDED or BLOCKED
+        in: query
+        name: status
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: Members
+          schema:
+            additionalProperties: true
+            type: object
+        "401":
+          description: Unauthorized
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "403":
+          description: Not an organization admin
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      security:
+      - BearerAuth: []
+      summary: List organization members
+      tags:
+      - Members
+  /organizations/me:
+    get:
+      description: Returns the organization the authenticated account belongs to.
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: Organization
+          schema:
+            $ref: '#/definitions/models.OrganizationResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "404":
+          description: The account has not joined an organization
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      security:
+      - BearerAuth: []
+      summary: Get my organization
+      tags:
+      - Organizations
+  /readyz:
+    get:
+      description: Checks PostgreSQL and Redis connectivity.
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: Dependencies are healthy
+          schema:
+            additionalProperties: true
+            type: object
+        "503":
+          description: One or more dependencies are unavailable
+          schema:
+            additionalProperties: true
+            type: object
+      summary: Readiness check
+      tags:
+      - Health
+  /refresh:
+    post:
+      consumes:
+      - application/json
+      description: Validate and rotate a refresh JWT. The old refresh token is revoked
+        and a new access and refresh token pair is returned.
+      parameters:
+      - description: Refresh token
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/auth.RefreshRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: Tokens refreshed successfully
+          schema:
+            $ref: '#/definitions/models.LoggedInResponse'
+        "400":
+          description: Invalid request
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "401":
+          description: Invalid, expired or revoked refresh token
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "500":
+          description: Internal server error
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      summary: Refresh authentication tokens
+      tags:
+      - Authentication
+  /register:
+    post:
+      consumes:
+      - application/json
+      description: Create a new user account with name, email, optional phone number,
+        and password
+      parameters:
+      - description: User registration details
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/auth.RegisterRequest'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: User created successfully
+          schema:
+            $ref: '#/definitions/models.User'
+        "400":
+          description: Invalid request or email already exists
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "500":
+          description: Internal server error
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      summary: Register a new user
+      tags:
+      - Authentication
+  /resend-verification:
+    post:
+      consumes:
+      - application/json
+      description: Send a new verification email to an existing, inactive, unverified
+        account.
+      parameters:
+      - description: Email address
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/auth.ResendVerificationRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: Verification email queued
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "400":
+          description: Invalid request
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "404":
+          description: User not found
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "409":
+          description: Verification not allowed
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "500":
+          description: Internal server error
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      summary: Resend verification email
+      tags:
+      - Authentication
+  /reset-password:
+    post:
+      consumes:
+      - application/json
+      description: Consume a single-use reset token, update the password and revoke
+        all active refresh tokens.
+      parameters:
+      - description: Reset token and new password
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/auth.ResetPasswordRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: Password reset
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "400":
+          description: Invalid or expired token
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "500":
+          description: Internal server error
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      summary: Reset password
+      tags:
+      - Authentication
+  /users/me:
+    get:
+      description: Returns the caller's account and the organization they belong to
+        (if any).
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: Account and organization
+          schema:
+            additionalProperties: true
+            type: object
+        "401":
+          description: Unauthorized or invalid access token
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "403":
+          description: Account unavailable
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "500":
+          description: Internal server error
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      security:
+      - BearerAuth: []
+      summary: Get authenticated user
+      tags:
+      - Users
+  /verify-otp:
+    post:
+      consumes:
+      - application/json
+      description: Verify a user's email address using the six-digit OTP sent during
+        registration. Returns access and refresh tokens.
+      parameters:
+      - description: Email and verification code
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/auth.VerifyOtpRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: Email verified successfully
+          schema:
+            $ref: '#/definitions/models.LoggedInResponse'
+        "400":
+          description: Invalid verification details or expired OTP
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "500":
+          description: Internal server error
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      summary: Verify email OTP
+      tags:
+      - Authentication
+  /verify-token:
+    post:
+      consumes:
+      - application/json
+      description: Verify a user's email address using the token sent during registration.
+        Returns access and refresh tokens.
+      parameters:
+      - description: Email and verification token
+        in: body
+        name: request
+        required: true
+        schema:
+          $ref: '#/definitions/auth.VerifyTokenRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: Email verified successfully
+          schema:
+            $ref: '#/definitions/models.LoggedInResponse'
+        "400":
+          description: Invalid verification details or expired OTP
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "500":
+          description: Internal server error
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      summary: Verify email Token
+      tags:
+      - Authentication
+schemes:
+- http
+- https
+securityDefinitions:
+  BearerAuth:
+    in: header
+    name: Authorization
+    type: apiKey
+swagger: "2.0"

@@ -47,3 +47,8 @@ example
 .env
 .env.local
 .env.*.local
+
+.sqlfluff
+tmp/
+.git/
+bin/

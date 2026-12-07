@@ -1,0 +1,8 @@
+DROP INDEX IF EXISTS idx_users_role;
+DROP INDEX IF EXISTS users_google_sub_key;
+
+ALTER TABLE users DROP COLUMN IF EXISTS google_sub;
+
+ALTER TABLE users DROP CONSTRAINT IF EXISTS users_role_check;
+
+ALTER TABLE users DROP COLUMN IF EXISTS role;
