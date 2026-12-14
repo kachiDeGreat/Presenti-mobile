@@ -1,6 +1,5 @@
 const GROQ_VISION_MODELS = [
   "qwen/qwen3.8-27b",
-  "meta-llama/llama-4-scout-17b-16e-instruct",
 ];
 
 // Fast sequential fallback: 2 fastest Gemini models (avoids 5-model waterfall delays)
@@ -235,7 +234,9 @@ async function callVisionJSON<T>(parts: Array<Record<string, unknown>>): Promise
 /**
  * Validates that a captured enrollment selfie clearly shows one live human face.
  */
-export async function verifyFaceEnrollment(liveBase64: string): Promise<FaceEnrollmentResult> {
+export async function verifyFaceEnrollment(
+  liveBase64: string
+): Promise<FaceEnrollmentResult> {
   const cleanB64 = stripDataUriPrefix(liveBase64);
   if (!cleanB64) {
     return {
@@ -246,12 +247,13 @@ export async function verifyFaceEnrollment(liveBase64: string): Promise<FaceEnro
   }
 
   const prompt = `Analyze this selfie for biometric attendance enrollment.
-Be fair about normal indoor lighting: accept if a single live human face is clearly visible and eyes, nose, and mouth are distinguishable (not a photo of a screen/paper, not covered).
+Be fair about normal indoor lighting: accept ONLY if it shows a single live human face clearly visible in a real environment and eyes, nose, and mouth are distinguishable.
+STRICT ANTI-SPOOFING: Reject immediately if you see a phone/tablet/laptop screen, screen bezels, moire/pixel grid, glare, printed paper edges, or a flat 2D photo being held up.
 If invalid, give exact specific feedback:
 - No face visible -> reason: "No face detected", guidance: "Point the camera directly at your face."
 - Too dark / backlit / shadows hide features -> reason: "Poor lighting detected", guidance: "Move to a brighter spot or face a light source."
 - Face cut off, too far, or off-center -> reason: "Face not well fitted", guidance: "Center your full face inside the circle."
-- Photo of screen/paper -> reason: "Live face required", guidance: "Look directly at the camera — no photos or screens."
+- Photo of screen/paper/2D spoof -> reason: "Live face required", guidance: "Look directly at the camera — no photos or screens."
 Return ONLY valid JSON:
 {
   "valid": boolean,
@@ -324,12 +326,12 @@ export async function verifyFaceMatch(
     };
   }
 
-  const prompt = `Strict 1-to-1 face verification.
-Image 1: enrolled owner. Image 2: live camera.
+  const prompt = `Strict 1-to-1 biometric face verification with anti-spoofing.
+Image 1: enrolled owner. Image 2: live camera (eyes open, straight-on).
 Rules:
 1. If Image 2 has no clear face or is too dark, set verified=false, isLivePerson=false, confidence=0, reason="No face detected. Position your face clearly inside the circle."
-2. Compare unique facial structure (eyes, nose bridge, jawline, cheekbones, proportions). Never match two different people. If different individuals, set verified=false, confidence<40, reason="Face mismatch: Live face does not match the enrolled account owner."
-3. If Image 2 is a screen/photo/mask, set isLivePerson=false, verified=false.
+2. Compare unique facial structure (eyes, nose bridge, jawline, cheekbones, proportions) between Image 1 and Image 2. Never match two different people. If different individuals, set verified=false, confidence<40, reason="Face mismatch: Live face does not match the enrolled account owner."
+3. STRICT ANTI-SPOOFING: Check Image 2 carefully for any sign of a phone/tablet/monitor screen, pixel grid, moire pattern, glass glare, printed paper edges, or a flat 2D photo being held up. A real live person has natural depth and background parallax. If it looks like a photo or screen, set isLivePerson=false, verified=false, confidence=0, reason="Photo or screen detected. A live face is required."
 Return ONLY JSON: {"verified":boolean,"confidence":number,"isLivePerson":boolean,"reason":string}`;
 
   const result =

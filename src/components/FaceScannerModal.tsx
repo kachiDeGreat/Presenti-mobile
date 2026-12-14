@@ -13,6 +13,7 @@ import {
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { CameraView, useCameraPermissions } from "expo-camera";
+import * as Speech from "expo-speech";
 import { Ionicons } from "@expo/vector-icons";
 import { RNMLKitFaceDetector } from "@infinitered/react-native-mlkit-face-detection";
 import {
@@ -46,6 +47,7 @@ export const FaceScannerModal: React.FC<FaceScannerModalProps> = ({
   const [permission, requestPermission] = useCameraPermissions();
   const [scanState, setScanState] = useState<ScanState>("ready");
   const [capturedUri, setCapturedUri] = useState<string | null>(null);
+  const [cameraReady, setCameraReady] = useState(false);
   const [pictureSize, setPictureSize] = useState<string | undefined>(undefined);
   const [statusMessage, setStatusMessage] = useState(
     "Position your face inside the circle"
@@ -60,14 +62,27 @@ export const FaceScannerModal: React.FC<FaceScannerModalProps> = ({
   const visibleRef = useRef(visible);
   visibleRef.current = visible;
   const scanSessionIdRef = useRef(0);
+  const livenessFailuresRef = useRef(0);
   const abortControllerRef = useRef<AbortController | null>(null);
   const errorResetTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const successTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const laserAnim = useRef(new Animated.Value(0)).current;
   const pulseAnim = useRef(new Animated.Value(1)).current;
 
+  const speakPrompt = useCallback((text: string, interrupt = false) => {
+    try {
+      if (interrupt) {
+        Speech.stop();
+      }
+      Speech.speak(text, { language: "en-US", rate: 1.08, pitch: 1.0 });
+    } catch {}
+  }, []);
+
   const clearPendingTimersAndAbort = useCallback(() => {
     scanSessionIdRef.current += 1;
+    try {
+      Speech.stop();
+    } catch {}
     if (abortControllerRef.current) {
       try {
         abortControllerRef.current.abort();
@@ -85,6 +100,9 @@ export const FaceScannerModal: React.FC<FaceScannerModalProps> = ({
   }, []);
 
   const handleCameraReady = useCallback(async () => {
+    if (isMountedRef.current) {
+      setCameraReady(true);
+    }
     try {
       if (!cameraRef.current) return;
       const sizes = await cameraRef.current.getAvailablePictureSizesAsync();
@@ -127,9 +145,9 @@ export const FaceScannerModal: React.FC<FaceScannerModalProps> = ({
     };
   }, [clearPendingTimersAndAbort]);
 
-  // Initialize fast on-device ML Kit face detector for instant 100ms "No face detected" pre-check
+  // Pre-initialize ML Kit face detector and warm Android TTS engine on mount
   useEffect(() => {
-    if (!visible) return;
+    Speech.getAvailableVoicesAsync().catch(() => {});
     if (!detectorRef.current) {
       try {
         detectorRef.current = new RNMLKitFaceDetector({
@@ -143,10 +161,12 @@ export const FaceScannerModal: React.FC<FaceScannerModalProps> = ({
         detectorRef.current = null;
       }
     }
-  }, [visible]);
+  }, []);
 
   const resetToLiveCamera = useCallback(() => {
     clearPendingTimersAndAbort();
+    livenessFailuresRef.current = 0;
+    setCameraReady(false);
     setCapturedUri(null);
     setScanState("ready");
     setStatusMessage("Position your face inside the circle");
@@ -163,9 +183,14 @@ export const FaceScannerModal: React.FC<FaceScannerModalProps> = ({
     onCancel();
   }, [clearPendingTimersAndAbort, onCancel]);
 
-  // Show error for 3 seconds, stop verification, and automatically reset to ready state for a new scan
+  // Show error for 3 seconds, stop verification, and optionally reset to ready state for a new scan
   const showErrorAndAutoReset = useCallback(
-    (title: string, subtitle: string, vibrationPattern: number | number[] = 110) => {
+    (
+      title: string,
+      subtitle: string,
+      vibrationPattern: number | number[] = 110,
+      autoReset = true
+    ) => {
       clearPendingTimersAndAbort();
       if (!isMountedRef.current || !visibleRef.current) return;
       setScanState("error");
@@ -174,6 +199,8 @@ export const FaceScannerModal: React.FC<FaceScannerModalProps> = ({
       try {
         Vibration.vibrate(vibrationPattern);
       } catch {}
+
+      if (!autoReset) return;
 
       errorResetTimerRef.current = setTimeout(() => {
         if (!isMountedRef.current || !visibleRef.current) return;
@@ -192,14 +219,29 @@ export const FaceScannerModal: React.FC<FaceScannerModalProps> = ({
   // Reset state whenever modal opens or closes
   useEffect(() => {
     if (visible) {
+      setCameraReady(false);
       resetToLiveCamera();
       if (permission && !permission.granted && permission.canAskAgain) {
         requestPermission().catch(() => {});
       }
     } else {
+      setCameraReady(false);
       clearPendingTimersAndAbort();
     }
   }, [visible, resetToLiveCamera, clearPendingTimersAndAbort]);
+
+  // Hands-free auto-start: begin guided scan immediately once camera is ready
+  useEffect(() => {
+    if (!visible || !permission?.granted || !cameraReady || scanState !== "ready") {
+      return;
+    }
+    const timer = setTimeout(() => {
+      if (isMountedRef.current && visibleRef.current) {
+        handleCaptureAndVerify();
+      }
+    }, 20);
+    return () => clearTimeout(timer);
+  }, [visible, permission?.granted, cameraReady, scanState]);
 
   // Laser scan beam animation during analysis
   useEffect(() => {
@@ -268,15 +310,229 @@ export const FaceScannerModal: React.FC<FaceScannerModalProps> = ({
     abortControllerRef.current = controller;
 
     setScanState("analyzing");
-    setStatusMessage("Scanning face...");
-    setSubMessage("Hold still for 1–2 seconds");
+    setStatusMessage("Please nod your head");
+    setSubMessage("Nod your head down or up once to confirm liveness");
+    speakPrompt("Please nod your head");
+    try {
+      Vibration.vibrate(45);
+    } catch {}
 
     try {
-      const photo = await cameraRef.current.takePictureAsync({
-        base64: true,
-        quality: 0.22,
-        shutterSound: false,
-      });
+      const isDetectorReady = () => {
+        const s = detectorRef.current?.status;
+        return s === "ready" || s === "done";
+      };
+
+      // If detector previously errored, re-initialize it
+      if (detectorRef.current?.status === "error") {
+        await detectorRef.current.initialize().catch(() => {});
+      }
+
+      // Wait briefly only if ML Kit is still in initial modelLoading
+      for (let w = 0; w < 10; w++) {
+        if (isDetectorReady()) break;
+        await new Promise((r) => setTimeout(r, 150));
+        if (
+          !isMountedRef.current ||
+          !visibleRef.current ||
+          scanSessionIdRef.current !== sessionId ||
+          controller.signal.aborted
+        ) {
+          return;
+        }
+      }
+
+      let baselineBase64: string | null = null;
+
+      if (!isDetectorReady()) {
+        // Never skip liveness on native if ML Kit hasn't finished warming up yet
+        showErrorAndAutoReset(
+          "Preparing Face Scanner",
+          "Liveness detector is warming up — retrying...",
+          40
+        );
+        return;
+      }
+
+      if (isDetectorReady()) {
+        // Phase 1: Liveness FIRST — track pitch range as user nods
+        let minPitch: number | null = null;
+        let maxPitch: number | null = null;
+        let faceSeenAtMs: number | null = null;
+        let reminded = false;
+        let livenessPassed = false;
+
+        for (let attempt = 0; attempt < 30; attempt++) {
+          if (
+            !isMountedRef.current ||
+            !visibleRef.current ||
+            scanSessionIdRef.current !== sessionId ||
+            controller.signal.aborted ||
+            !cameraRef.current
+          ) {
+            return;
+          }
+
+          const checkFrame = await cameraRef.current.takePictureAsync({
+            base64: false,
+            quality: 0.14,
+            shutterSound: false,
+          });
+          if (!checkFrame?.uri) {
+            await new Promise((r) => setTimeout(r, 60));
+            continue;
+          }
+
+          const nodDet = await detectorRef.current?.detectFaces(checkFrame.uri);
+          const nodFaces = nodDet?.faces || [];
+
+          if (nodFaces.length === 0) {
+            setSubMessage("Position your face in the circle and nod");
+            await new Promise((r) => setTimeout(r, 60));
+            continue;
+          }
+          if (nodFaces.length > 1) {
+            setSubMessage("Only one face allowed — nod once");
+            await new Promise((r) => setTimeout(r, 60));
+            continue;
+          }
+
+          const curPitch = nodFaces[0].headEulerAngleX;
+          if (typeof curPitch !== "number") continue;
+
+          if (minPitch === null || maxPitch === null) {
+            minPitch = curPitch;
+            maxPitch = curPitch;
+            faceSeenAtMs = Date.now();
+            setSubMessage("Nod your head down or up once");
+          } else {
+            if (curPitch < minPitch) minPitch = curPitch;
+            if (curPitch > maxPitch) maxPitch = curPitch;
+
+            if (maxPitch - minPitch >= 7) {
+              livenessPassed = true;
+              livenessFailuresRef.current = 0;
+              setStatusMessage("Hold still, verifying...");
+              setSubMessage("Look straight at the camera");
+              speakPrompt("Hold still, verifying", true);
+              try {
+                Vibration.vibrate([0, 40, 40, 40]);
+              } catch {}
+              break;
+            }
+
+            if (faceSeenAtMs !== null) {
+              const elapsed = Date.now() - faceSeenAtMs;
+              if (!reminded && elapsed >= 2200) {
+                reminded = true;
+                setSubMessage("Nod your head down once");
+                speakPrompt("Nod your head down once", true);
+              } else if (elapsed >= 4800) {
+                break;
+              }
+            }
+          }
+        }
+
+        if (!livenessPassed) {
+          livenessFailuresRef.current += 1;
+          const shouldAutoRetry = livenessFailuresRef.current < 2;
+          showErrorAndAutoReset(
+            "Liveness Check Failed",
+            shouldAutoRetry
+              ? "No head nod detected. Retrying shortly..."
+              : "No movement detected. Tap Try Again when ready.",
+            [0, 100, 60, 100],
+            shouldAutoRetry
+          );
+          return;
+        }
+
+        // Brief settle so user looks straight back at the camera after nodding
+        await new Promise((r) => setTimeout(r, 650));
+
+        // Phase 2: Capture clean straight-on face with eyes open for enroll/verify
+        for (let capAttempt = 0; capAttempt < 12; capAttempt++) {
+          if (
+            !isMountedRef.current ||
+            !visibleRef.current ||
+            scanSessionIdRef.current !== sessionId ||
+            controller.signal.aborted ||
+            !cameraRef.current
+          ) {
+            return;
+          }
+
+          const probe = await cameraRef.current.takePictureAsync({
+            base64: true,
+            quality: 0.22,
+            shutterSound: false,
+          });
+          if (!probe?.uri || !probe?.base64) {
+            await new Promise((r) => setTimeout(r, 150));
+            continue;
+          }
+
+          const localDet = await detectorRef.current?.detectFaces(probe.uri);
+          const faces = localDet?.faces || [];
+
+          if (faces.length === 0) {
+            setStatusMessage("Look straight at the camera");
+            setSubMessage("Center your face inside the circle");
+            await new Promise((r) => setTimeout(r, 160));
+            continue;
+          }
+          if (faces.length > 1) {
+            setStatusMessage("Only one face allowed");
+            setSubMessage("Make sure nobody else is in the frame");
+            await new Promise((r) => setTimeout(r, 180));
+            continue;
+          }
+
+          const candidate = faces[0];
+          const leftEye = candidate.leftEyeOpenProbability;
+          const rightEye = candidate.rightEyeOpenProbability;
+          if (
+            candidate.hasLeftEyeOpenProbability &&
+            candidate.hasRightEyeOpenProbability &&
+            typeof leftEye === "number" &&
+            typeof rightEye === "number" &&
+            leftEye < 0.25 &&
+            rightEye < 0.25
+          ) {
+            setStatusMessage("Open your eyes");
+            setSubMessage("Look directly at the camera with eyes open");
+            await new Promise((r) => setTimeout(r, 160));
+            continue;
+          }
+
+          baselineBase64 = probe.base64;
+          break;
+        }
+
+        if (!baselineBase64) {
+          showErrorAndAutoReset(
+            "No face detected",
+            "Look straight at the camera in good light.",
+            100
+          );
+          return;
+        }
+      } else {
+        const photo = await cameraRef.current.takePictureAsync({
+          base64: true,
+          quality: 0.22,
+          shutterSound: false,
+        });
+        if (!photo?.base64) {
+          showErrorAndAutoReset(
+            "Could not capture frame",
+            "Hold steady and try again."
+          );
+          return;
+        }
+        baselineBase64 = photo.base64;
+      }
 
       if (
         !isMountedRef.current ||
@@ -287,51 +543,12 @@ export const FaceScannerModal: React.FC<FaceScannerModalProps> = ({
         return;
       }
 
-      if (!photo?.base64) {
-        showErrorAndAutoReset(
-          "Could not capture frame",
-          "Hold steady and try again."
-        );
-        return;
-      }
-
-      // Instant ~100ms on-device pre-check: immediately catch empty/no-face frames before cloud AI
-      if (detectorRef.current?.status === "ready" && photo.uri) {
-        try {
-          const localDet = await detectorRef.current.detectFaces(photo.uri);
-          if (
-            !isMountedRef.current ||
-            !visibleRef.current ||
-            scanSessionIdRef.current !== sessionId
-          ) {
-            return;
-          }
-          const faces = localDet?.faces || [];
-          if (faces.length === 0) {
-            showErrorAndAutoReset(
-              "No face detected",
-              "Point the camera directly at your face in good light.",
-              100
-            );
-            return;
-          }
-          if (faces.length > 1) {
-            showErrorAndAutoReset(
-              "Multiple faces in frame",
-              "Only one person should be visible inside the circle.",
-              100
-            );
-            return;
-          }
-        } catch {
-          // Continue to Gemini AI if local detector throws
-        }
-      }
-
-      const dataUri = `data:image/jpeg;base64,${photo.base64}`;
+      setStatusMessage("Verifying identity...");
+      setSubMessage("Liveness confirmed — matching your face");
+      const dataUri = `data:image/jpeg;base64,${baselineBase64}`;
 
       if (mode === "enroll") {
-        const res = await verifyFaceEnrollment(photo.base64);
+        const res = await verifyFaceEnrollment(baselineBase64);
         if (
           !isMountedRef.current ||
           !visibleRef.current ||
@@ -355,7 +572,7 @@ export const FaceScannerModal: React.FC<FaceScannerModalProps> = ({
         }
       } else {
         const res = await verifyFaceMatch(
-          photo.base64,
+          baselineBase64,
           referencePhotoUrl || ""
         );
         if (
@@ -370,6 +587,7 @@ export const FaceScannerModal: React.FC<FaceScannerModalProps> = ({
           setScanState("success");
           setStatusMessage("Biometric Identity Verified");
           setSubMessage(`Match confidence: ${Math.round(res.confidence)}%`);
+          speakPrompt("Identity verified", true);
           Vibration.vibrate([0, 60, 40, 60]);
           successTimerRef.current = setTimeout(() => {
             if (
@@ -383,6 +601,7 @@ export const FaceScannerModal: React.FC<FaceScannerModalProps> = ({
           }, 500);
         } else {
           // Wrong face or liveness failed -> stop verification, show error for 3s, then auto-reset
+          speakPrompt(!res.isLivePerson ? "Liveness check failed" : "Face does not match", true);
           showErrorAndAutoReset(
             !res.isLivePerson ? "Liveness Check Failed" : "Verification Failed",
             res.reason,
@@ -432,7 +651,7 @@ export const FaceScannerModal: React.FC<FaceScannerModalProps> = ({
   return (
     <Modal
       visible={visible}
-      animationType="slide"
+      animationType="fade"
       transparent={false}
       statusBarTranslucent
       onRequestClose={handleCloseModal}
@@ -532,17 +751,6 @@ export const FaceScannerModal: React.FC<FaceScannerModalProps> = ({
                     />
                   )}
 
-                  {/* Laser Scan Beam */}
-                  {scanState === "analyzing" && (
-                    <Animated.View
-                      style={[
-                        styles.laserLine,
-                        { transform: [{ translateY: laserTranslateY }] },
-                      ]}
-                      pointerEvents="none"
-                    />
-                  )}
-
                   {/* Success Checkmark Overlay */}
                   {scanState === "success" && (
                     <View style={styles.successOverlay}>
@@ -597,7 +805,10 @@ export const FaceScannerModal: React.FC<FaceScannerModalProps> = ({
                   scanState === "analyzing" && styles.scanBtnDisabled,
                   scanState === "success" && { backgroundColor: C.success },
                 ]}
-                onPress={handleCaptureAndVerify}
+                onPress={() => {
+                  livenessFailuresRef.current = 0;
+                  handleCaptureAndVerify();
+                }}
                 disabled={scanState === "analyzing" || scanState === "success"}
                 activeOpacity={0.85}
               >
