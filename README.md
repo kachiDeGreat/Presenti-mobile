@@ -171,11 +171,11 @@ MOBILE-APP/src/
 - **Hands-Free, Voice-Guided Active Liveness Verification (`FaceScannerModal.tsx`, `expo-speech`):**
   - Auto-starts scanning immediately when the camera opens (no manual Scan button required) with pre-warmed offline Android TTS (`Speech.getAvailableVoicesAsync()`) and pre-initialized on-device ML Kit (`RNMLKitFaceDetector`).
   - Runs active liveness **first** (blocking static iPhone-screen and printed-paper photos on-device with zero AI credits) using a randomized micro-challenge (**Nod head** via `headEulerAngleX` peak-to-peak pitch range or **Turn head slightly** via `headEulerAngleY` yaw range).
-  - Visual **2-Step Progress Pills** (`1. Liveness` → `2. Face Match / Capture`), an **animated nodding/turning head avatar** with live movement progress bar (`0% → 100%`), a **Do & Don't Visual Pre-Scan Guide** (No Nose Mask / No Glasses — shown once on first worker enrollment and every time in the Admin Test Scanner), and a header **Mute / Unmute** toggle.
-  - Ultra-brief spoken error & status cues (`"Remove mask"`, `"Remove glasses"`, `"Poor lighting"`, `"Center face"`, `"Live face only"`, `"Face mismatch"`, `"Identity verified"`), preserving success audio after modal close and capping automatic retries so static photos never loop.
-- **Vision AI Anti-Spoofing, Obstruction Blocking & Credit Efficiency (`aiFaceVerificationService.ts`):**
-  - Removed deprecated 404 Groq model so `qwen/qwen3.8-27b` (`60s` `429` cooldown) falls back cleanly to Google Gemini (`gemini-3.5-flash-lite` / `gemini-flash-lite-latest`).
-  - Enforced on-device liveness gating before cloud Vision AI calls and hardened prompts to reject nose/face masks, eyeglasses/sunglasses, screen bezels, glare, pixel grids, and printed photos.
+  - Visual **2-Step Progress Pills** (`1. Liveness` → `2. Face Match / Capture`), a **real flat-vector cartoon face avatar** that animates nodding/turning with a live progress bar (`0% → 100%`), a **Cartoon Do & Don't Pre-Scan Guide** (`face-guide-mask.png`, `face-guide-glasses.png`, `face-guide-clear.png` — shown once on first worker enrollment and every time in the Admin Test Scanner), and a header **Mute / Unmute** toggle.
+  - Ultra-brief spoken cues (`"Good. Hold still, verifying"`, `"Remove mask"`, `"Remove glasses"`, `"Poor lighting"`, `"Center face"`, `"Live face only"`, `"Face mismatch"`, `"Identity verified"`), preserving success audio after modal close and capping failed scans at **4 attempts** before auto-closing the scanner.
+- **Universal Network Timeouts & Vision AI Resilience (`networkTimeout.ts`, `aiFaceVerificationService.ts`, `login.tsx`, `mobileEmailService.ts`):**
+  - Added `withTimeout()` / `fetchWithTimeout()` across Login, Sign-Up/Reset OTP, Account Creation, Password Reset, Email dispatch, reference-photo download, and Face AI so slow/dropped mobile data never spins indefinitely.
+  - Removed deprecated 404 Groq model and added `gemini-2.5-flash` as a 3rd Gemini fallback (`qwen/qwen3.8-27b` → `gemini-3.5-flash-lite` → `gemini-flash-lite-latest` → `gemini-2.5-flash`) to survive temporary `429`/`503` spikes while rejecting nose masks, eyeglasses, and photo/screen spoofs.
 
 ### Building & Running
 

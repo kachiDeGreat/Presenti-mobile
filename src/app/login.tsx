@@ -25,6 +25,7 @@ import {
 } from "@react-native-google-signin/google-signin";
 import { useAuth, type AuthResult } from "../context/AuthContext";
 import { useToast } from "../context/ToastContext";
+import { withTimeout } from "../utils/networkTimeout";
 import { C, MONO, R, S, T, shadow, ui } from "../constants/premium";
 
 // Official Google OAuth Web Client ID for attendance-app-1ab15
@@ -192,7 +193,11 @@ export default function LoginScreen() {
     setIsSubmitting(true);
     try {
       // Auto-detects whether user is Admin or Worker internally!
-      const result = await loginWithEmailPassword(cleanEmail, password);
+      const result = await withTimeout(
+        loginWithEmailPassword(cleanEmail, password),
+        20000,
+        "Sign-in timed out. Please check your internet connection and try again."
+      );
       navigateAfterAuth(result);
     } catch (err: any) {
       console.error("[Login] Sign-in failed:", err);
@@ -239,7 +244,11 @@ export default function LoginScreen() {
 
     setIsSubmitting(true);
     try {
-      const otpRes = await sendMobileOtp(cleanEmail, "SIGNUP", selectedRole);
+      const otpRes = await withTimeout(
+        sendMobileOtp(cleanEmail, "SIGNUP", selectedRole),
+        20000,
+        "Request timed out. Please check your internet connection and try again."
+      );
       setOtpPurpose("SIGNUP");
       setOtpDigits(["", "", "", "", "", ""]);
       setResendCountdown(45);
@@ -272,7 +281,11 @@ export default function LoginScreen() {
 
     setIsSubmitting(true);
     try {
-      const otpRes = await sendMobileOtp(cleanEmail, "RESET_PASSWORD");
+      const otpRes = await withTimeout(
+        sendMobileOtp(cleanEmail, "RESET_PASSWORD"),
+        20000,
+        "Request timed out. Please check your internet connection and try again."
+      );
       setOtpPurpose("RESET_PASSWORD");
       setOtpDigits(["", "", "", "", "", ""]);
       setResendCountdown(45);
@@ -306,14 +319,22 @@ export default function LoginScreen() {
     try {
       if (otpPurpose === "SIGNUP") {
         // 1. Verify 6-digit code
-        await verifyMobileOtpCode(cleanEmail, fullCode, "SIGNUP");
+        await withTimeout(
+          verifyMobileOtpCode(cleanEmail, fullCode, "SIGNUP"),
+          18000,
+          "Verification timed out. Please check your internet connection and retry."
+        );
 
         // 2. Create Firebase Account with selected role
-        const result = await registerWithEmailPassword(
-          cleanEmail,
-          password,
-          fullName.trim(),
-          selectedRole
+        const result = await withTimeout(
+          registerWithEmailPassword(
+            cleanEmail,
+            password,
+            fullName.trim(),
+            selectedRole
+          ),
+          22000,
+          "Account creation timed out. Please check your internet connection and retry."
         );
 
         toast.success(
@@ -359,7 +380,11 @@ export default function LoginScreen() {
 
     setIsSubmitting(true);
     try {
-      await resetPasswordWithOtp(email.trim().toLowerCase(), fullCode, newPassword);
+      await withTimeout(
+        resetPasswordWithOtp(email.trim().toLowerCase(), fullCode, newPassword),
+        20000,
+        "Password reset timed out. Please check your internet connection and try again."
+      );
       toast.success("Password reset successfully! Please sign in.");
       setPassword("");
       setNewPassword("");

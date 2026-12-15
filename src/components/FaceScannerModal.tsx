@@ -21,11 +21,16 @@ import {
   verifyFaceEnrollment,
   verifyFaceMatch,
 } from "../services/aiFaceVerificationService";
+import { withTimeout } from "../utils/networkTimeout";
 import { C, MONO, R, S, T, shadow, ui } from "../constants/premium";
 
 export type FaceScannerMode = "enroll" | "verify";
 
 const STORAGE_KEY_FACE_GUIDE_SEEN = "@presenti_face_guide_seen";
+const MAX_FACE_ATTEMPTS = 4;
+const IMG_FACE_CLEAR = require("../../assets/images/face-guide-clear.png");
+const IMG_FACE_MASK = require("../../assets/images/face-guide-mask.png");
+const IMG_FACE_GLASSES = require("../../assets/images/face-guide-glasses.png");
 
 interface FaceScannerModalProps {
   visible: boolean;
@@ -79,6 +84,7 @@ export const FaceScannerModal: React.FC<FaceScannerModalProps> = ({
   isMutedRef.current = isMuted;
   const scanSessionIdRef = useRef(0);
   const livenessFailuresRef = useRef(0);
+  const totalFailuresRef = useRef(0);
   const preserveSpeechOnCloseRef = useRef(false);
   const abortControllerRef = useRef<AbortController | null>(null);
   const errorResetTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -226,6 +232,7 @@ export const FaceScannerModal: React.FC<FaceScannerModalProps> = ({
   const resetToLiveCamera = useCallback(() => {
     clearPendingTimersAndAbort();
     livenessFailuresRef.current = 0;
+    totalFailuresRef.current = 0;
     setCameraReady(false);
     setCapturedUri(null);
     setLivenessProgress(0);
@@ -246,7 +253,7 @@ export const FaceScannerModal: React.FC<FaceScannerModalProps> = ({
     onCancel();
   }, [clearPendingTimersAndAbort, onCancel]);
 
-  // Show error for 3 seconds, stop verification, and optionally reset to ready state for a new scan
+  // Show error for 3 seconds, stop verification, and auto-close modal after 4 failed attempts
   const showErrorAndAutoReset = useCallback(
     (
       title: string,
@@ -256,12 +263,30 @@ export const FaceScannerModal: React.FC<FaceScannerModalProps> = ({
     ) => {
       clearPendingTimersAndAbort();
       if (!isMountedRef.current || !visibleRef.current) return;
+
+      totalFailuresRef.current += 1;
+      const reachedMax = totalFailuresRef.current >= MAX_FACE_ATTEMPTS;
+
       setScanState("error");
-      setStatusMessage(title);
-      setSubMessage(subtitle);
+      setStatusMessage(reachedMax ? "Too Many Failed Attempts" : title);
+      setSubMessage(
+        reachedMax
+          ? "Scanner closed. Tap to try again when ready."
+          : `${subtitle} (Attempt ${totalFailuresRef.current}/${MAX_FACE_ATTEMPTS})`
+      );
       try {
         Vibration.vibrate(vibrationPattern);
       } catch {}
+
+      if (reachedMax) {
+        preserveSpeechOnCloseRef.current = true;
+        speakPrompt("Too many attempts. Try again later", true);
+        errorResetTimerRef.current = setTimeout(() => {
+          if (!isMountedRef.current || !visibleRef.current) return;
+          onCancel();
+        }, 1600);
+        return;
+      }
 
       if (!autoReset) return;
 
@@ -277,9 +302,9 @@ export const FaceScannerModal: React.FC<FaceScannerModalProps> = ({
             ? "Ready for new scan — center your face in good lighting"
             : "Ready for new scan — look directly into the frame"
         );
-      }, 3000);
+      }, 2800);
     },
-    [clearPendingTimersAndAbort, mode]
+    [clearPendingTimersAndAbort, mode, onCancel, speakPrompt]
   );
 
   // Reset state whenever modal opens or closes
@@ -572,9 +597,9 @@ export const FaceScannerModal: React.FC<FaceScannerModalProps> = ({
               setLivenessProgress(100);
               setStep1State("done");
               setStep2State("active");
-              setStatusMessage("Hold still, verifying...");
+              setStatusMessage("Good! Hold still, verifying...");
               setSubMessage("Look straight at the camera");
-              speakPrompt("Hold still, verifying", true);
+              speakPrompt("Good. Hold still, verifying", true);
               try {
                 Vibration.vibrate([0, 40, 40, 40]);
               } catch {}
@@ -710,7 +735,11 @@ export const FaceScannerModal: React.FC<FaceScannerModalProps> = ({
       const dataUri = `data:image/jpeg;base64,${baselineBase64}`;
 
       if (mode === "enroll") {
-        const res = await verifyFaceEnrollment(baselineBase64);
+        const res = await withTimeout(
+          verifyFaceEnrollment(baselineBase64),
+          22000,
+          "Verification timed out. Check your internet connection."
+        );
         if (
           !isMountedRef.current ||
           !visibleRef.current ||
@@ -720,6 +749,7 @@ export const FaceScannerModal: React.FC<FaceScannerModalProps> = ({
         }
 
         if (res.valid) {
+          totalFailuresRef.current = 0;
           setStep2State("done");
           setCapturedUri(dataUri);
           setScanState("confirm");
@@ -737,9 +767,10 @@ export const FaceScannerModal: React.FC<FaceScannerModalProps> = ({
           );
         }
       } else {
-        const res = await verifyFaceMatch(
-          baselineBase64,
-          referencePhotoUrl || ""
+        const res = await withTimeout(
+          verifyFaceMatch(baselineBase64, referencePhotoUrl || ""),
+          22000,
+          "Verification timed out. Check your internet connection."
         );
         if (
           !isMountedRef.current ||
@@ -750,6 +781,7 @@ export const FaceScannerModal: React.FC<FaceScannerModalProps> = ({
         }
 
         if (res.verified) {
+          totalFailuresRef.current = 0;
           preserveSpeechOnCloseRef.current = true;
           setStep2State("done");
           setScanState("success");
@@ -876,13 +908,7 @@ export const FaceScannerModal: React.FC<FaceScannerModalProps> = ({
             <View style={styles.guideRowCard}>
               <View style={styles.guideSide}>
                 <View style={[styles.guideFaceCircle, styles.guideFaceBad]}>
-                  <View style={styles.guideHead}>
-                    <View style={styles.avatarEyesRow}>
-                      <View style={styles.avatarEye} />
-                      <View style={styles.avatarEye} />
-                    </View>
-                    <View style={styles.guideMaskOverlay} />
-                  </View>
+                  <Image source={IMG_FACE_MASK} style={styles.guideCartoonImg} resizeMode="cover" />
                   <View style={[styles.guideBadge, { backgroundColor: C.danger }]}>
                     <Ionicons name="close" size={12} color="#ffffff" />
                   </View>
@@ -894,13 +920,7 @@ export const FaceScannerModal: React.FC<FaceScannerModalProps> = ({
 
               <View style={styles.guideSide}>
                 <View style={[styles.guideFaceCircle, styles.guideFaceGood]}>
-                  <View style={styles.guideHead}>
-                    <View style={styles.avatarEyesRow}>
-                      <View style={styles.avatarEye} />
-                      <View style={styles.avatarEye} />
-                    </View>
-                    <View style={styles.avatarMouth} />
-                  </View>
+                  <Image source={IMG_FACE_CLEAR} style={styles.guideCartoonImg} resizeMode="cover" />
                   <View style={[styles.guideBadge, { backgroundColor: C.success }]}>
                     <Ionicons name="checkmark" size={12} color="#ffffff" />
                   </View>
@@ -913,14 +933,7 @@ export const FaceScannerModal: React.FC<FaceScannerModalProps> = ({
             <View style={styles.guideRowCard}>
               <View style={styles.guideSide}>
                 <View style={[styles.guideFaceCircle, styles.guideFaceBad]}>
-                  <View style={styles.guideHead}>
-                    <View style={styles.guideGlassesRow}>
-                      <View style={styles.guideLens} />
-                      <View style={styles.guideBridge} />
-                      <View style={styles.guideLens} />
-                    </View>
-                    <View style={styles.avatarMouth} />
-                  </View>
+                  <Image source={IMG_FACE_GLASSES} style={styles.guideCartoonImg} resizeMode="cover" />
                   <View style={[styles.guideBadge, { backgroundColor: C.danger }]}>
                     <Ionicons name="close" size={12} color="#ffffff" />
                   </View>
@@ -932,13 +945,7 @@ export const FaceScannerModal: React.FC<FaceScannerModalProps> = ({
 
               <View style={styles.guideSide}>
                 <View style={[styles.guideFaceCircle, styles.guideFaceGood]}>
-                  <View style={styles.guideHead}>
-                    <View style={styles.avatarEyesRow}>
-                      <View style={styles.avatarEye} />
-                      <View style={styles.avatarEye} />
-                    </View>
-                    <View style={styles.avatarMouth} />
-                  </View>
+                  <Image source={IMG_FACE_CLEAR} style={styles.guideCartoonImg} resizeMode="cover" />
                   <View style={[styles.guideBadge, { backgroundColor: C.success }]}>
                     <Ionicons name="checkmark" size={12} color="#ffffff" />
                   </View>
@@ -1054,16 +1061,14 @@ export const FaceScannerModal: React.FC<FaceScannerModalProps> = ({
           </View>
         </View>
 
-        {/* Animated Head Avatar Guide (Nods or Turns live during Step 1) */}
+        {/* Animated Cartoon Head Guide (Nods or Turns live during Step 1) */}
         {step1State === "active" && scanState === "analyzing" && (
           <View style={styles.avatarGuideWrap}>
             <View style={styles.avatarCircle}>
-              {/* Shoulders */}
-              <View style={styles.avatarShoulders} />
-              {/* Animated Head Silhouette */}
-              <Animated.View
+              <Animated.Image
+                source={IMG_FACE_CLEAR}
                 style={[
-                  styles.avatarHead,
+                  styles.avatarCartoonImg,
                   {
                     transform:
                       livenessChallenge === "nod"
@@ -1071,13 +1076,13 @@ export const FaceScannerModal: React.FC<FaceScannerModalProps> = ({
                             {
                               translateY: nudgeAnim.interpolate({
                                 inputRange: [0, 1],
-                                outputRange: [-2, 6],
+                                outputRange: [-3, 6],
                               }),
                             },
                             {
                               scaleY: nudgeAnim.interpolate({
                                 inputRange: [0, 1],
-                                outputRange: [1, 0.92],
+                                outputRange: [1.02, 0.92],
                               }),
                             },
                           ]
@@ -1085,52 +1090,20 @@ export const FaceScannerModal: React.FC<FaceScannerModalProps> = ({
                             {
                               translateX: nudgeAnim.interpolate({
                                 inputRange: [0, 1],
-                                outputRange: [-5, 5],
+                                outputRange: [-6, 6],
                               }),
                             },
                             {
-                              scaleX: nudgeAnim.interpolate({
-                                inputRange: [0, 0.5, 1],
-                                outputRange: [0.92, 1, 0.92],
+                              rotate: nudgeAnim.interpolate({
+                                inputRange: [0, 1],
+                                outputRange: ["-6deg", "6deg"],
                               }),
                             },
                           ],
                   },
                 ]}
-              >
-                {/* Facial features shift inside head for realistic 3D nod / turn */}
-                <Animated.View
-                  style={[
-                    styles.avatarFaceFeatures,
-                    {
-                      transform:
-                        livenessChallenge === "nod"
-                          ? [
-                              {
-                                translateY: nudgeAnim.interpolate({
-                                  inputRange: [0, 1],
-                                  outputRange: [-1, 4],
-                                }),
-                              },
-                            ]
-                          : [
-                              {
-                                translateX: nudgeAnim.interpolate({
-                                  inputRange: [0, 1],
-                                  outputRange: [-4, 4],
-                                }),
-                              },
-                            ],
-                    },
-                  ]}
-                >
-                  <View style={styles.avatarEyesRow}>
-                    <View style={styles.avatarEye} />
-                    <View style={styles.avatarEye} />
-                  </View>
-                  <View style={styles.avatarMouth} />
-                </Animated.View>
-              </Animated.View>
+                resizeMode="cover"
+              />
             </View>
             <View style={styles.avatarProgressCol}>
               <Text style={styles.avatarGuideLabel}>
@@ -1440,13 +1413,24 @@ const styles = StyleSheet.create({
     ...shadow.card,
   },
   avatarCircle: {
-    width: 46,
-    height: 46,
-    borderRadius: 23,
-    backgroundColor: C.accentSoft,
+    width: 50,
+    height: 50,
+    borderRadius: 25,
+    backgroundColor: "#DCFCE7",
     alignItems: "center",
     justifyContent: "center",
     overflow: "hidden",
+    borderWidth: 1.5,
+    borderColor: "rgba(45,129,255,0.28)",
+  },
+  avatarCartoonImg: {
+    width: 52,
+    height: 52,
+  },
+  guideCartoonImg: {
+    width: 64,
+    height: 64,
+    borderRadius: 32,
   },
   avatarShoulders: {
     position: "absolute",

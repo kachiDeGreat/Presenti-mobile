@@ -1,4 +1,5 @@
 import { doc, getDoc, setDoc, deleteDoc } from 'firebase/firestore';
+import { fetchWithTimeout } from '../utils/networkTimeout';
 import { db } from '../config/firebase';
 import {
   renderMobileVerificationEmail,
@@ -52,17 +53,21 @@ async function dispatchEmail(
   const baseUrl = getApiBaseUrl();
 
   try {
-    const res = await fetch(`${baseUrl}/api/auth/send-otp`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        email: toEmail,
-        code,
-        purpose,
-        subject,
-        html: htmlContent,
-      }),
-    });
+    const res = await fetchWithTimeout(
+      `${baseUrl}/api/auth/send-otp`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          email: toEmail,
+          code,
+          purpose,
+          subject,
+          html: htmlContent,
+        }),
+      },
+      15000
+    );
 
     if (res.ok) {
       const data = await res.json();

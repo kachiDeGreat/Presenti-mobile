@@ -1,11 +1,14 @@
+import { fetchWithTimeout } from "../utils/networkTimeout";
+
 const GROQ_VISION_MODELS = [
   "qwen/qwen3.8-27b",
 ];
 
-// Fast sequential fallback: 2 fastest Gemini models (avoids 5-model waterfall delays)
+// Fast sequential fallback: 3 fast Gemini models (handles temporary 503 high-demand spikes)
 const VISION_MODELS = [
   "gemini-3.5-flash-lite",
   "gemini-flash-lite-latest",
+  "gemini-2.5-flash",
 ];
 
 // Local 60s cooldown per Groq model after HTTP 429 so we skip straight to the next fast model in 0ms
@@ -47,7 +50,7 @@ async function urlToBase64(urlOrDataUri: string): Promise<string> {
   const cached = refBase64Cache.get(urlOrDataUri);
   if (cached) return cached;
 
-  const res = await fetch(urlOrDataUri);
+  const res = await fetchWithTimeout(urlOrDataUri, {}, 12000);
   const blob = await res.blob();
   const b64 = await new Promise<string>((resolve, reject) => {
     const reader = new FileReader();
