@@ -247,13 +247,14 @@ export async function verifyFaceEnrollment(
   }
 
   const prompt = `Analyze this selfie for biometric attendance enrollment.
-Be fair about normal indoor lighting: accept ONLY if it shows a single live human face clearly visible in a real environment and eyes, nose, and mouth are distinguishable.
-STRICT ANTI-SPOOFING: Reject immediately if you see a phone/tablet/laptop screen, screen bezels, moire/pixel grid, glare, printed paper edges, or a flat 2D photo being held up.
-If invalid, give exact specific feedback:
-- No face visible -> reason: "No face detected", guidance: "Point the camera directly at your face."
-- Too dark / backlit / shadows hide features -> reason: "Poor lighting detected", guidance: "Move to a brighter spot or face a light source."
-- Face cut off, too far, or off-center -> reason: "Face not well fitted", guidance: "Center your full face inside the circle."
-- Photo of screen/paper/2D spoof -> reason: "Live face required", guidance: "Look directly at the camera — no photos or screens."
+Be fair about normal indoor lighting: accept ONLY if it shows a single live uncovered human face clearly visible in a real environment and eyes, nose, and mouth are completely unobstructed.
+STRICT RULES:
+- Reject any nose mask / face mask / scarf / hand covering nose or mouth -> reason: "Remove mask", guidance: "Take off your face mask and try again."
+- Reject any eyeglasses / sunglasses / tinted lenses -> reason: "Remove glasses", guidance: "Take off your glasses for a clear scan."
+- Reject any phone/tablet/laptop screen, bezels, moire/pixel grid, glare, or printed photo -> reason: "Live face only", guidance: "No photos or screens."
+- No face or >1 face -> reason: "No face", guidance: "Center only your face inside the circle."
+- Too dark / backlit / shadows hide features -> reason: "Poor lighting", guidance: "Move to a brighter spot."
+- Face cut off, too far, or off-center -> reason: "Center face", guidance: "Fit your full face inside the circle."
 Return ONLY valid JSON:
 {
   "valid": boolean,
@@ -326,12 +327,13 @@ export async function verifyFaceMatch(
     };
   }
 
-  const prompt = `Strict 1-to-1 biometric face verification with anti-spoofing.
+  const prompt = `Strict 1-to-1 biometric face verification with anti-spoofing and obstruction checks.
 Image 1: enrolled owner. Image 2: live camera (eyes open, straight-on).
 Rules:
-1. If Image 2 has no clear face or is too dark, set verified=false, isLivePerson=false, confidence=0, reason="No face detected. Position your face clearly inside the circle."
-2. Compare unique facial structure (eyes, nose bridge, jawline, cheekbones, proportions) between Image 1 and Image 2. Never match two different people. If different individuals, set verified=false, confidence<40, reason="Face mismatch: Live face does not match the enrolled account owner."
-3. STRICT ANTI-SPOOFING: Check Image 2 carefully for any sign of a phone/tablet/monitor screen, pixel grid, moire pattern, glass glare, printed paper edges, or a flat 2D photo being held up. A real live person has natural depth and background parallax. If it looks like a photo or screen, set isLivePerson=false, verified=false, confidence=0, reason="Photo or screen detected. A live face is required."
+1. If Image 2 has no clear face or is too dark, set verified=false, isLivePerson=false, confidence=0, reason="Poor lighting" (or "No face").
+2. OBSTRUCTIONS: If Image 2 shows a nose/face mask or covering over nose/mouth, set verified=false, isLivePerson=true, confidence=0, reason="Remove mask". If Image 2 shows eyeglasses or sunglasses, set verified=false, isLivePerson=true, confidence=0, reason="Remove glasses".
+3. Compare unique facial structure (eyes, nose bridge, jawline, cheekbones, proportions) between Image 1 and Image 2. Never match two different people. If different individuals, set verified=false, confidence<40, reason="Face mismatch".
+4. STRICT ANTI-SPOOFING: Check Image 2 carefully for any sign of a phone/tablet/monitor screen, pixel grid, moire pattern, glass glare, printed paper edges, or a flat 2D photo being held up. If it looks like a photo or screen, set isLivePerson=false, verified=false, confidence=0, reason="Live face only".
 Return ONLY JSON: {"verified":boolean,"confidence":number,"isLivePerson":boolean,"reason":string}`;
 
   const result =

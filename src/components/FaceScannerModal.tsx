@@ -13,6 +13,7 @@ import {
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { CameraView, useCameraPermissions } from "expo-camera";
+import AsyncStorage from "@react-native-async-storage/async-storage";
 import * as Speech from "expo-speech";
 import { Ionicons } from "@expo/vector-icons";
 import { RNMLKitFaceDetector } from "@infinitered/react-native-mlkit-face-detection";
@@ -24,9 +25,12 @@ import { C, MONO, R, S, T, shadow, ui } from "../constants/premium";
 
 export type FaceScannerMode = "enroll" | "verify";
 
+const STORAGE_KEY_FACE_GUIDE_SEEN = "@presenti_face_guide_seen";
+
 interface FaceScannerModalProps {
   visible: boolean;
   mode: FaceScannerMode;
+  alwaysShowGuide?: boolean;
   referencePhotoUrl?: string;
   onSuccess: (capturedDataUri: string) => void;
   onCancel: () => void;
@@ -40,6 +44,7 @@ type LivenessChallenge = "nod" | "turn";
 export const FaceScannerModal: React.FC<FaceScannerModalProps> = ({
   visible,
   mode,
+  alwaysShowGuide = false,
   referencePhotoUrl,
   onSuccess,
   onCancel,
@@ -48,6 +53,8 @@ export const FaceScannerModal: React.FC<FaceScannerModalProps> = ({
   const insets = useSafeAreaInsets();
   const [permission, requestPermission] = useCameraPermissions();
   const [scanState, setScanState] = useState<ScanState>("ready");
+  const [showGuide, setShowGuide] = useState<boolean>(false);
+  const [guideChecked, setGuideChecked] = useState<boolean>(false);
   const [capturedUri, setCapturedUri] = useState<string | null>(null);
   const [cameraReady, setCameraReady] = useState(false);
   const [isMuted, setIsMuted] = useState(false);
@@ -106,20 +113,24 @@ export const FaceScannerModal: React.FC<FaceScannerModalProps> = ({
     (reason?: string) => {
       if (!reason) return;
       const lower = reason.toLowerCase();
-      if (lower.includes("light") || lower.includes("dark") || lower.includes("shadow")) {
-        speakPrompt("Move to brighter light", true);
+      if (lower.includes("mask") || lower.includes("cover")) {
+        speakPrompt("Remove mask", true);
+      } else if (lower.includes("glass")) {
+        speakPrompt("Remove glasses", true);
+      } else if (lower.includes("light") || lower.includes("dark") || lower.includes("shadow")) {
+        speakPrompt("Poor lighting", true);
       } else if (lower.includes("fit") || lower.includes("center") || lower.includes("far")) {
-        speakPrompt("Center your face in the circle", true);
+        speakPrompt("Center face", true);
       } else if (lower.includes("multiple")) {
-        speakPrompt("Only one face allowed", true);
+        speakPrompt("One face only", true);
       } else if (lower.includes("eye")) {
-        speakPrompt("Open your eyes", true);
+        speakPrompt("Open eyes", true);
       } else if (lower.includes("photo") || lower.includes("screen") || lower.includes("live")) {
-        speakPrompt("Live face required", true);
+        speakPrompt("Live face only", true);
       } else if (lower.includes("mismatch") || lower.includes("match")) {
-        speakPrompt("Face does not match", true);
+        speakPrompt("Face mismatch", true);
       } else if (lower.includes("no face") || lower.includes("no single")) {
-        speakPrompt("No face detected", true);
+        speakPrompt("No face", true);
       }
     },
     [speakPrompt]
@@ -276,20 +287,58 @@ export const FaceScannerModal: React.FC<FaceScannerModalProps> = ({
     if (visible) {
       preserveSpeechOnCloseRef.current = false;
       setCameraReady(false);
+      setGuideChecked(false);
       resetToLiveCamera();
       if (permission && !permission.granted && permission.canAskAgain) {
         requestPermission().catch(() => {});
       }
+
+      if (alwaysShowGuide) {
+        setShowGuide(true);
+        setGuideChecked(true);
+      } else if (mode === "enroll") {
+        AsyncStorage.getItem(STORAGE_KEY_FACE_GUIDE_SEEN)
+          .then((seen) => {
+            if (!isMountedRef.current) return;
+            setShowGuide(seen !== "1");
+            setGuideChecked(true);
+          })
+          .catch(() => {
+            if (!isMountedRef.current) return;
+            setShowGuide(false);
+            setGuideChecked(true);
+          });
+      } else {
+        setShowGuide(false);
+        setGuideChecked(true);
+      }
     } else {
       setCameraReady(false);
+      setShowGuide(false);
+      setGuideChecked(false);
       clearPendingTimersAndAbort(preserveSpeechOnCloseRef.current);
       preserveSpeechOnCloseRef.current = false;
     }
-  }, [visible, resetToLiveCamera, clearPendingTimersAndAbort]);
+  }, [visible, alwaysShowGuide, mode, resetToLiveCamera, clearPendingTimersAndAbort]);
 
-  // Hands-free auto-start: begin guided scan immediately once camera is ready
+  const handleDismissGuide = useCallback(() => {
+    if (!alwaysShowGuide) {
+      AsyncStorage.setItem(STORAGE_KEY_FACE_GUIDE_SEEN, "1").catch(() => {});
+    }
+    setCameraReady(false);
+    setShowGuide(false);
+  }, [alwaysShowGuide]);
+
+  // Hands-free auto-start: begin guided scan immediately once camera is ready and guide is dismissed
   useEffect(() => {
-    if (!visible || !permission?.granted || !cameraReady || scanState !== "ready") {
+    if (
+      !visible ||
+      !guideChecked ||
+      showGuide ||
+      !permission?.granted ||
+      !cameraReady ||
+      scanState !== "ready"
+    ) {
       return;
     }
     const timer = setTimeout(() => {
@@ -298,7 +347,7 @@ export const FaceScannerModal: React.FC<FaceScannerModalProps> = ({
       }
     }, 20);
     return () => clearTimeout(timer);
-  }, [visible, permission?.granted, cameraReady, scanState]);
+  }, [visible, guideChecked, showGuide, permission?.granted, cameraReady, scanState]);
 
   // Laser scan beam animation during analysis
   useEffect(() => {
@@ -813,6 +862,102 @@ export const FaceScannerModal: React.FC<FaceScannerModalProps> = ({
           </View>
         </View>
 
+        {/* Pre-Scan Do & Don't Visual Guide (Mask & Glasses) */}
+        {showGuide ? (
+          <View style={styles.guideContainer}>
+            <View style={styles.guideHeaderBox}>
+              <Text style={styles.guideTitle}>Before You Scan</Text>
+              <Text style={styles.guideSubtitle}>
+                Keep your face uncovered and well-lit for fast verification.
+              </Text>
+            </View>
+
+            {/* Row 1: Nose Mask Comparison */}
+            <View style={styles.guideRowCard}>
+              <View style={styles.guideSide}>
+                <View style={[styles.guideFaceCircle, styles.guideFaceBad]}>
+                  <View style={styles.guideHead}>
+                    <View style={styles.avatarEyesRow}>
+                      <View style={styles.avatarEye} />
+                      <View style={styles.avatarEye} />
+                    </View>
+                    <View style={styles.guideMaskOverlay} />
+                  </View>
+                  <View style={[styles.guideBadge, { backgroundColor: C.danger }]}>
+                    <Ionicons name="close" size={12} color="#ffffff" />
+                  </View>
+                </View>
+                <Text style={[styles.guideSideLabel, { color: C.danger }]}>No Nose Mask</Text>
+              </View>
+
+              <Ionicons name="arrow-forward" size={16} color={C.muted} />
+
+              <View style={styles.guideSide}>
+                <View style={[styles.guideFaceCircle, styles.guideFaceGood]}>
+                  <View style={styles.guideHead}>
+                    <View style={styles.avatarEyesRow}>
+                      <View style={styles.avatarEye} />
+                      <View style={styles.avatarEye} />
+                    </View>
+                    <View style={styles.avatarMouth} />
+                  </View>
+                  <View style={[styles.guideBadge, { backgroundColor: C.success }]}>
+                    <Ionicons name="checkmark" size={12} color="#ffffff" />
+                  </View>
+                </View>
+                <Text style={[styles.guideSideLabel, { color: C.success }]}>Clear Face</Text>
+              </View>
+            </View>
+
+            {/* Row 2: Glasses Comparison */}
+            <View style={styles.guideRowCard}>
+              <View style={styles.guideSide}>
+                <View style={[styles.guideFaceCircle, styles.guideFaceBad]}>
+                  <View style={styles.guideHead}>
+                    <View style={styles.guideGlassesRow}>
+                      <View style={styles.guideLens} />
+                      <View style={styles.guideBridge} />
+                      <View style={styles.guideLens} />
+                    </View>
+                    <View style={styles.avatarMouth} />
+                  </View>
+                  <View style={[styles.guideBadge, { backgroundColor: C.danger }]}>
+                    <Ionicons name="close" size={12} color="#ffffff" />
+                  </View>
+                </View>
+                <Text style={[styles.guideSideLabel, { color: C.danger }]}>No Glasses</Text>
+              </View>
+
+              <Ionicons name="arrow-forward" size={16} color={C.muted} />
+
+              <View style={styles.guideSide}>
+                <View style={[styles.guideFaceCircle, styles.guideFaceGood]}>
+                  <View style={styles.guideHead}>
+                    <View style={styles.avatarEyesRow}>
+                      <View style={styles.avatarEye} />
+                      <View style={styles.avatarEye} />
+                    </View>
+                    <View style={styles.avatarMouth} />
+                  </View>
+                  <View style={[styles.guideBadge, { backgroundColor: C.success }]}>
+                    <Ionicons name="checkmark" size={12} color="#ffffff" />
+                  </View>
+                </View>
+                <Text style={[styles.guideSideLabel, { color: C.success }]}>Uncovered Eyes</Text>
+              </View>
+            </View>
+
+            <TouchableOpacity
+              style={[styles.scanBtn, { marginTop: 8 }]}
+              onPress={handleDismissGuide}
+              activeOpacity={0.85}
+            >
+              <Ionicons name="scan-outline" size={20} color="#ffffff" />
+              <Text style={styles.scanBtnText}>I'M READY — START SCAN</Text>
+            </TouchableOpacity>
+          </View>
+        ) : (
+        <>
         {/* Floating Guidance Card */}
         <View style={styles.guidanceCard}>
           <View style={[styles.guidanceDotWrap, { backgroundColor: statusBg }]}>
@@ -1173,6 +1318,8 @@ export const FaceScannerModal: React.FC<FaceScannerModalProps> = ({
               </TouchableOpacity>
             )}
         </View>
+        </>
+        )}
       </View>
     </Modal>
   );
@@ -1364,6 +1511,108 @@ const styles = StyleSheet.create({
     fontSize: 11,
     fontWeight: "700",
     color: C.ink2,
+  },
+  guideContainer: {
+    flex: 1,
+    justifyContent: "center",
+    gap: 14,
+    paddingBottom: 16,
+  },
+  guideHeaderBox: {
+    alignItems: "center",
+    marginBottom: 4,
+  },
+  guideTitle: {
+    ...T.heading,
+    fontSize: 20,
+    color: C.ink,
+  },
+  guideSubtitle: {
+    ...T.caption,
+    fontSize: 13,
+    textAlign: "center",
+    marginTop: 4,
+    color: C.ink2,
+  },
+  guideRowCard: {
+    ...ui.card,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-around",
+    paddingVertical: 16,
+    paddingHorizontal: 14,
+  },
+  guideSide: {
+    alignItems: "center",
+    gap: 8,
+    width: 112,
+  },
+  guideFaceCircle: {
+    width: 64,
+    height: 64,
+    borderRadius: 32,
+    alignItems: "center",
+    justifyContent: "center",
+    borderWidth: 2,
+  },
+  guideFaceBad: {
+    backgroundColor: C.dangerSoft,
+    borderColor: C.danger,
+  },
+  guideFaceGood: {
+    backgroundColor: C.successSoft,
+    borderColor: C.success,
+  },
+  guideHead: {
+    width: 34,
+    height: 40,
+    borderRadius: 17,
+    backgroundColor: C.ink,
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 5,
+    overflow: "hidden",
+  },
+  guideMaskOverlay: {
+    width: 28,
+    height: 14,
+    borderRadius: 5,
+    backgroundColor: "#60a5fa",
+    borderWidth: 1,
+    borderColor: "#ffffff",
+  },
+  guideGlassesRow: {
+    flexDirection: "row",
+    alignItems: "center",
+  },
+  guideLens: {
+    width: 10,
+    height: 8,
+    borderRadius: 3,
+    borderWidth: 1.5,
+    borderColor: "#ffffff",
+    backgroundColor: "rgba(96, 165, 250, 0.45)",
+  },
+  guideBridge: {
+    width: 4,
+    height: 1.5,
+    backgroundColor: "#ffffff",
+  },
+  guideBadge: {
+    position: "absolute",
+    right: -2,
+    bottom: -2,
+    width: 20,
+    height: 20,
+    borderRadius: 10,
+    alignItems: "center",
+    justifyContent: "center",
+    borderWidth: 2,
+    borderColor: "#ffffff",
+  },
+  guideSideLabel: {
+    ...T.labelSm,
+    fontSize: 11.5,
   },
   portalWrapper: {
     flex: 1,

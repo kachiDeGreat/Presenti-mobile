@@ -2340,6 +2340,7 @@ export const AdminHub: React.FC = () => {
       <FaceScannerModal
         visible={showAdminFaceTestModal}
         mode={adminFaceTestMode}
+        alwaysShowGuide
         referencePhotoUrl={adminFaceTestMode === "verify" ? adminTestFaceUri || undefined : undefined}
         onCancel={() => setShowAdminFaceTestModal(false)}
         onSuccess={async (capturedDataUri) => {
