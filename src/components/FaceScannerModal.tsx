@@ -34,6 +34,8 @@ interface FaceScannerModalProps {
 }
 
 type ScanState = "ready" | "aligned" | "analyzing" | "confirm" | "success" | "error";
+type StepStatus = "pending" | "active" | "done" | "error";
+type LivenessChallenge = "nod" | "turn";
 
 export const FaceScannerModal: React.FC<FaceScannerModalProps> = ({
   visible,
@@ -48,6 +50,11 @@ export const FaceScannerModal: React.FC<FaceScannerModalProps> = ({
   const [scanState, setScanState] = useState<ScanState>("ready");
   const [capturedUri, setCapturedUri] = useState<string | null>(null);
   const [cameraReady, setCameraReady] = useState(false);
+  const [isMuted, setIsMuted] = useState(false);
+  const [livenessChallenge, setLivenessChallenge] = useState<LivenessChallenge>("nod");
+  const [livenessProgress, setLivenessProgress] = useState(0);
+  const [step1State, setStep1State] = useState<StepStatus>("pending");
+  const [step2State, setStep2State] = useState<StepStatus>("pending");
   const [pictureSize, setPictureSize] = useState<string | undefined>(undefined);
   const [statusMessage, setStatusMessage] = useState(
     "Position your face inside the circle"
@@ -61,6 +68,8 @@ export const FaceScannerModal: React.FC<FaceScannerModalProps> = ({
   const isMountedRef = useRef(true);
   const visibleRef = useRef(visible);
   visibleRef.current = visible;
+  const isMutedRef = useRef(isMuted);
+  isMutedRef.current = isMuted;
   const scanSessionIdRef = useRef(0);
   const livenessFailuresRef = useRef(0);
   const abortControllerRef = useRef<AbortController | null>(null);
@@ -68,14 +77,28 @@ export const FaceScannerModal: React.FC<FaceScannerModalProps> = ({
   const successTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const laserAnim = useRef(new Animated.Value(0)).current;
   const pulseAnim = useRef(new Animated.Value(1)).current;
+  const nudgeAnim = useRef(new Animated.Value(0)).current;
 
   const speakPrompt = useCallback((text: string, interrupt = false) => {
+    if (isMutedRef.current) return;
     try {
       if (interrupt) {
         Speech.stop();
       }
       Speech.speak(text, { language: "en-US", rate: 1.08, pitch: 1.0 });
     } catch {}
+  }, []);
+
+  const toggleMute = useCallback(() => {
+    setIsMuted((prev) => {
+      const next = !prev;
+      if (next) {
+        try {
+          Speech.stop();
+        } catch {}
+      }
+      return next;
+    });
   }, []);
 
   const clearPendingTimersAndAbort = useCallback(() => {
@@ -168,6 +191,9 @@ export const FaceScannerModal: React.FC<FaceScannerModalProps> = ({
     livenessFailuresRef.current = 0;
     setCameraReady(false);
     setCapturedUri(null);
+    setLivenessProgress(0);
+    setStep1State("pending");
+    setStep2State("pending");
     setScanState("ready");
     setStatusMessage("Position your face inside the circle");
     setSubMessage(
@@ -204,6 +230,9 @@ export const FaceScannerModal: React.FC<FaceScannerModalProps> = ({
 
       errorResetTimerRef.current = setTimeout(() => {
         if (!isMountedRef.current || !visibleRef.current) return;
+        setLivenessProgress(0);
+        setStep1State("pending");
+        setStep2State("pending");
         setScanState("ready");
         setStatusMessage("Position your face inside the circle");
         setSubMessage(
@@ -268,6 +297,33 @@ export const FaceScannerModal: React.FC<FaceScannerModalProps> = ({
     }
   }, [scanState, laserAnim]);
 
+  // Gentle animated directional cue while liveness step is active
+  useEffect(() => {
+    if (step1State === "active") {
+      nudgeAnim.setValue(0);
+      const loop = Animated.loop(
+        Animated.sequence([
+          Animated.timing(nudgeAnim, {
+            toValue: 1,
+            duration: 550,
+            easing: Easing.inOut(Easing.ease),
+            useNativeDriver: true,
+          }),
+          Animated.timing(nudgeAnim, {
+            toValue: 0,
+            duration: 550,
+            easing: Easing.inOut(Easing.ease),
+            useNativeDriver: true,
+          }),
+        ])
+      );
+      loop.start();
+      return () => loop.stop();
+    } else {
+      nudgeAnim.setValue(0);
+    }
+  }, [step1State, nudgeAnim]);
+
   // Subtle breathing ring pulse while ready
   useEffect(() => {
     if (scanState === "ready") {
@@ -309,10 +365,27 @@ export const FaceScannerModal: React.FC<FaceScannerModalProps> = ({
     const controller = new AbortController();
     abortControllerRef.current = controller;
 
+    const challenge: LivenessChallenge = Math.random() < 0.5 ? "nod" : "turn";
+    const challengePrompt =
+      challenge === "nod" ? "Please nod your head" : "Turn your head slightly";
+    const challengeSub =
+      challenge === "nod"
+        ? "Nod your head down or up once"
+        : "Turn your head slightly left or right";
+    const challengeReminder =
+      challenge === "nod"
+        ? "Nod your head down once"
+        : "Turn your head slightly left or right";
+    const challengeThreshold = challenge === "nod" ? 7 : 8;
+
+    setLivenessChallenge(challenge);
+    setLivenessProgress(0);
+    setStep1State("active");
+    setStep2State("pending");
     setScanState("analyzing");
-    setStatusMessage("Please nod your head");
-    setSubMessage("Nod your head down or up once to confirm liveness");
-    speakPrompt("Please nod your head");
+    setStatusMessage(challengePrompt);
+    setSubMessage(challengeSub);
+    speakPrompt(challengePrompt);
     try {
       Vibration.vibrate(45);
     } catch {}
@@ -355,9 +428,9 @@ export const FaceScannerModal: React.FC<FaceScannerModalProps> = ({
       }
 
       if (isDetectorReady()) {
-        // Phase 1: Liveness FIRST — track pitch range as user nods
-        let minPitch: number | null = null;
-        let maxPitch: number | null = null;
+        // Phase 1: Liveness FIRST — track pitch (nod) or yaw (turn) range
+        let minAngle: number | null = null;
+        let maxAngle: number | null = null;
         let faceSeenAtMs: number | null = null;
         let reminded = false;
         let livenessPassed = false;
@@ -387,31 +460,41 @@ export const FaceScannerModal: React.FC<FaceScannerModalProps> = ({
           const nodFaces = nodDet?.faces || [];
 
           if (nodFaces.length === 0) {
-            setSubMessage("Position your face in the circle and nod");
+            setSubMessage("Position your face in the circle");
             await new Promise((r) => setTimeout(r, 60));
             continue;
           }
           if (nodFaces.length > 1) {
-            setSubMessage("Only one face allowed — nod once");
+            setSubMessage("Only one face allowed");
             await new Promise((r) => setTimeout(r, 60));
             continue;
           }
 
-          const curPitch = nodFaces[0].headEulerAngleX;
-          if (typeof curPitch !== "number") continue;
+          const curAngle =
+            challenge === "nod"
+              ? nodFaces[0].headEulerAngleX
+              : nodFaces[0].headEulerAngleY;
+          if (typeof curAngle !== "number") continue;
 
-          if (minPitch === null || maxPitch === null) {
-            minPitch = curPitch;
-            maxPitch = curPitch;
+          if (minAngle === null || maxAngle === null) {
+            minAngle = curAngle;
+            maxAngle = curAngle;
             faceSeenAtMs = Date.now();
-            setSubMessage("Nod your head down or up once");
+            setSubMessage(challengeSub);
           } else {
-            if (curPitch < minPitch) minPitch = curPitch;
-            if (curPitch > maxPitch) maxPitch = curPitch;
+            if (curAngle < minAngle) minAngle = curAngle;
+            if (curAngle > maxAngle) maxAngle = curAngle;
 
-            if (maxPitch - minPitch >= 7) {
+            const delta = maxAngle - minAngle;
+            const pct = Math.min(100, Math.round((delta / challengeThreshold) * 100));
+            setLivenessProgress(pct);
+
+            if (delta >= challengeThreshold) {
               livenessPassed = true;
               livenessFailuresRef.current = 0;
+              setLivenessProgress(100);
+              setStep1State("done");
+              setStep2State("active");
               setStatusMessage("Hold still, verifying...");
               setSubMessage("Look straight at the camera");
               speakPrompt("Hold still, verifying", true);
@@ -425,8 +508,8 @@ export const FaceScannerModal: React.FC<FaceScannerModalProps> = ({
               const elapsed = Date.now() - faceSeenAtMs;
               if (!reminded && elapsed >= 2200) {
                 reminded = true;
-                setSubMessage("Nod your head down once");
-                speakPrompt("Nod your head down once", true);
+                setSubMessage(challengeReminder);
+                speakPrompt(challengeReminder, true);
               } else if (elapsed >= 4800) {
                 break;
               }
@@ -436,11 +519,12 @@ export const FaceScannerModal: React.FC<FaceScannerModalProps> = ({
 
         if (!livenessPassed) {
           livenessFailuresRef.current += 1;
+          setStep1State("error");
           const shouldAutoRetry = livenessFailuresRef.current < 2;
           showErrorAndAutoReset(
             "Liveness Check Failed",
             shouldAutoRetry
-              ? "No head nod detected. Retrying shortly..."
+              ? "No movement detected. Retrying shortly..."
               : "No movement detected. Tap Try Again when ready.",
             [0, 100, 60, 100],
             shouldAutoRetry
@@ -558,12 +642,14 @@ export const FaceScannerModal: React.FC<FaceScannerModalProps> = ({
         }
 
         if (res.valid) {
+          setStep2State("done");
           setCapturedUri(dataUri);
           setScanState("confirm");
           setStatusMessage("Confirm Your Photo");
           setSubMessage("Make sure your face is clear, or retake below.");
           Vibration.vibrate([0, 50, 40, 50]);
         } else {
+          setStep2State("error");
           showErrorAndAutoReset(
             res.reason || "Face Not Clear",
             res.guidance,
@@ -584,6 +670,7 @@ export const FaceScannerModal: React.FC<FaceScannerModalProps> = ({
         }
 
         if (res.verified) {
+          setStep2State("done");
           setScanState("success");
           setStatusMessage("Biometric Identity Verified");
           setSubMessage(`Match confidence: ${Math.round(res.confidence)}%`);
@@ -601,6 +688,7 @@ export const FaceScannerModal: React.FC<FaceScannerModalProps> = ({
           }, 500);
         } else {
           // Wrong face or liveness failed -> stop verification, show error for 3s, then auto-reset
+          setStep2State("error");
           speakPrompt(!res.isLivePerson ? "Liveness check failed" : "Face does not match", true);
           showErrorAndAutoReset(
             !res.isLivePerson ? "Liveness Check Failed" : "Verification Failed",
@@ -675,9 +763,18 @@ export const FaceScannerModal: React.FC<FaceScannerModalProps> = ({
               {mode === "enroll" ? "Register Your Face" : "Face Biometric Scan"}
             </Text>
           </View>
-          <TouchableOpacity onPress={handleCloseModal} style={styles.closeBtn} activeOpacity={0.7}>
-            <Ionicons name="close" size={20} color={C.ink} />
-          </TouchableOpacity>
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+            <TouchableOpacity onPress={toggleMute} style={styles.closeBtn} activeOpacity={0.7}>
+              <Ionicons
+                name={isMuted ? "volume-mute" : "volume-high"}
+                size={19}
+                color={isMuted ? C.danger : C.ink}
+              />
+            </TouchableOpacity>
+            <TouchableOpacity onPress={handleCloseModal} style={styles.closeBtn} activeOpacity={0.7}>
+              <Ionicons name="close" size={20} color={C.ink} />
+            </TouchableOpacity>
+          </View>
         </View>
 
         {/* Floating Guidance Card */}
@@ -690,6 +787,89 @@ export const FaceScannerModal: React.FC<FaceScannerModalProps> = ({
               {statusMessage}
             </Text>
             <Text style={styles.guidanceSub}>{subMessage}</Text>
+          </View>
+        </View>
+
+        {/* 2-Step Progress Pills */}
+        <View style={styles.stepPillsRow}>
+          <View
+            style={[
+              styles.stepPill,
+              step1State === "done" && styles.stepPillDone,
+              step1State === "active" && styles.stepPillActive,
+              step1State === "error" && styles.stepPillError,
+            ]}
+          >
+            <Ionicons
+              name={
+                step1State === "done"
+                  ? "checkmark-circle"
+                  : step1State === "error"
+                  ? "close-circle"
+                  : "body-outline"
+              }
+              size={14}
+              color={
+                step1State === "done"
+                  ? C.success
+                  : step1State === "error"
+                  ? C.danger
+                  : step1State === "active"
+                  ? C.accent
+                  : C.muted
+              }
+            />
+            <Text
+              style={[
+                styles.stepPillText,
+                step1State === "done" && { color: C.success },
+                step1State === "active" && { color: C.accent },
+                step1State === "error" && { color: C.danger },
+              ]}
+            >
+              1. Liveness
+            </Text>
+          </View>
+
+          <View
+            style={[
+              styles.stepPill,
+              step2State === "done" && styles.stepPillDone,
+              step2State === "active" && styles.stepPillActive,
+              step2State === "error" && styles.stepPillError,
+            ]}
+          >
+            {step2State === "active" ? (
+              <ActivityIndicator size="small" color={C.accent} style={{ transform: [{ scale: 0.7 }] }} />
+            ) : (
+              <Ionicons
+                name={
+                  step2State === "done"
+                    ? "checkmark-circle"
+                    : step2State === "error"
+                    ? "close-circle"
+                    : "scan-outline"
+                }
+                size={14}
+                color={
+                  step2State === "done"
+                    ? C.success
+                    : step2State === "error"
+                    ? C.danger
+                    : C.muted
+                }
+              />
+            )}
+            <Text
+              style={[
+                styles.stepPillText,
+                step2State === "done" && { color: C.success },
+                step2State === "active" && { color: C.accent },
+                step2State === "error" && { color: C.danger },
+              ]}
+            >
+              {mode === "enroll" ? "2. Face Capture" : "2. Face Match"}
+            </Text>
           </View>
         </View>
 
@@ -749,6 +929,46 @@ export const FaceScannerModal: React.FC<FaceScannerModalProps> = ({
                       ]}
                       pointerEvents="none"
                     />
+                  )}
+
+                  {/* Animated Liveness Direction & Progress Overlay */}
+                  {step1State === "active" && scanState === "analyzing" && (
+                    <View style={styles.livenessOverlayPill} pointerEvents="none">
+                      <Animated.View
+                        style={{
+                          transform: [
+                            livenessChallenge === "nod"
+                              ? {
+                                  translateY: nudgeAnim.interpolate({
+                                    inputRange: [0, 1],
+                                    outputRange: [-3, 3],
+                                  }),
+                                }
+                              : {
+                                  translateX: nudgeAnim.interpolate({
+                                    inputRange: [0, 1],
+                                    outputRange: [-4, 4],
+                                  }),
+                                },
+                          ],
+                        }}
+                      >
+                        <Ionicons
+                          name={livenessChallenge === "nod" ? "swap-vertical" : "swap-horizontal"}
+                          size={16}
+                          color="#ffffff"
+                        />
+                      </Animated.View>
+                      <View style={styles.livenessBarTrack}>
+                        <View
+                          style={[
+                            styles.livenessBarFill,
+                            { width: `${Math.max(10, livenessProgress)}%` },
+                          ]}
+                        />
+                      </View>
+                      <Text style={styles.livenessPctText}>{livenessProgress}%</Text>
+                    </View>
                   )}
 
                   {/* Success Checkmark Overlay */}
@@ -924,6 +1144,71 @@ const styles = StyleSheet.create({
     ...T.caption,
     fontSize: 12.5,
     marginTop: 2,
+  },
+  stepPillsRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 10,
+    marginTop: 10,
+  },
+  stepPill: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 999,
+    backgroundColor: C.card,
+    borderWidth: 1,
+    borderColor: "rgba(20, 39, 72, 0.12)",
+  },
+  stepPillActive: {
+    borderColor: C.accent,
+    backgroundColor: C.accentSoft,
+  },
+  stepPillDone: {
+    borderColor: C.success,
+    backgroundColor: C.successSoft,
+  },
+  stepPillError: {
+    borderColor: C.danger,
+    backgroundColor: C.dangerSoft,
+  },
+  stepPillText: {
+    ...T.labelSm,
+    fontSize: 11.5,
+    color: C.muted,
+  },
+  livenessOverlayPill: {
+    position: "absolute",
+    bottom: 18,
+    alignSelf: "center",
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    backgroundColor: "rgba(15, 23, 42, 0.78)",
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    borderRadius: 999,
+  },
+  livenessBarTrack: {
+    width: 72,
+    height: 6,
+    borderRadius: 3,
+    backgroundColor: "rgba(255,255,255,0.25)",
+    overflow: "hidden",
+  },
+  livenessBarFill: {
+    height: "100%",
+    backgroundColor: C.success,
+    borderRadius: 3,
+  },
+  livenessPctText: {
+    fontFamily: MONO,
+    fontSize: 11,
+    fontWeight: "700",
+    color: "#ffffff",
   },
   portalWrapper: {
     flex: 1,
