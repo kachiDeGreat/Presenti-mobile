@@ -156,21 +156,26 @@ MOBILE-APP/src/
 
 ---
 
-## TCC Hackathon 2026 — Pre-Sprint vs. Sprint Breakdown
+## TCC Hackathon 2026 — Team & Pre-Sprint vs. Sprint Breakdown
 
-### Pre-Sprint Foundation (Existing Before Nov 22, 2026)
+### Team Members
+- **Onyekachi Godswill Richard**
+
+### Pre-Sprint Foundation (Existing Before Dec 14, 2026)
 - Firebase Auth (Google SSO, Email/Password + OTP) and Cloud Firestore workspace sync.
-- 1-Worker-1-Phone hardware binding (`deviceService.ts`) and pre-scan Wi-Fi BSSID / strict fresh GPS geofencing.
-- Initial Face Scanner (`FaceScannerModal.tsx`), AskPresenti AI chat, and Mobile Admin Hub.
+- 1-Worker-1-Phone hardware binding (`deviceService.ts`) and pre-scan Wi-Fi BSSID / strict fresh GPS geofencing (`HYBRID` & `GEOFENCE_ONLY`).
+- Multi-Shift Support (`ShiftScheduleEditor.tsx`, `TimePickerModal.tsx`, `timePolicy.ts`), Cascading Nigerian Country/State/City-LGA dropdowns (`locationsData.ts`), and 3-Strike Anti-Clock/Date Tampering with Admin Notification Bell (`AdminHub.tsx`, `AuthContext.tsx`).
+- Initial Face Scanner (`FaceScannerModal.tsx`), AskPresenti AI chat, Width-Responsive ArtCraft UI (`rf()`), and Mobile Admin Hub.
 
-### Sprint Features Built During Nov 22–24, 2026
-- **Multi-Shift Support (`ShiftScheduleEditor.tsx`, `TimePickerModal.tsx`, `timePolicy.ts`):** Master **Enable Multi-Shift Mode** toggle, editable/addable shifts (Morning, Afternoon, overnight-aware Night, and custom shifts) with tappable 24h/12h time dropdowns, per-day **Vary by Day** overrides, standalone global **Allow Late Check-In**, worker shift selection during onboarding, and shift-specific Clock-In CTAs (`CLOCK IN FOR MORNING SHIFT`).
-- **3-Strike Anti-Clock/Date Tampering & Admin Security Alerts (`index.tsx`, `organizationService.ts`, `AdminHub.tsx`, `AuthContext.tsx`):** Detects device clock/date tampering (`1/3`, `2/3`, `3/3` strike warnings), auto-suspends on the 3rd strike, locks the Clock-In card in real time via Firestore `onSnapshot`, and alerts admins via a header notification bell with confirmation-guarded **Unsuspend / Block for Good / Unblock** actions.
-- **Cascading Location Dropdowns (`locationsData.ts`, `LocationPickerModal.tsx`):** Offline searchable Country (including `Other ▾`) → States A–Z (all 36 Nigerian states + FCT) → Cities / LGAs (including Cross River LGAs) in Admin Onboarding.
-- **Resilience, Security & UX Hardening:**
-  - Multi-model AI vision fallback (`qwen/qwen3.8-27b` → `llama-4-scout-17b-16e-instruct` on Groq with 60s `429` cooldown → `gemini-3.5-flash-lite` / `gemini-flash-lite-latest`) + in-memory `refBase64Cache`.
-  - Privacy-safe device-binding errors (no cross-tenant PII), duplicate/admin-email signup guard before OTP, indoor live `Balanced` GPS fallback, deleted-punch cache clearing, WhatsApp-style keyboard resize/drag-dismiss, and safe-area modal insets.
-- **Width-Responsive Typography & Accessibility Scaling (`rf()` + `maxFontSizeMultiplier`):** Consistent sizing across budget & flagship screens even with large OS font zoom, with compact button labels that fit cleanly without wrapping.
+### Sprint Features Built During Dec 14–16, 2026
+- **Hands-Free, Voice-Guided Active Liveness Verification (`FaceScannerModal.tsx`, `expo-speech`):**
+  - Auto-starts scanning immediately when the camera opens (no manual Scan button required) with pre-warmed offline Android TTS (`Speech.getAvailableVoicesAsync()`) and pre-initialized on-device ML Kit (`RNMLKitFaceDetector`).
+  - Runs active liveness **first** (blocking static iPhone-screen and printed-paper photos on-device with zero AI credits) using a randomized micro-challenge (**Nod head** via `headEulerAngleX` peak-to-peak pitch range or **Turn head slightly** via `headEulerAngleY` yaw range).
+  - Visual **2-Step Progress Pills** (`1. Liveness` → `2. Face Match / Capture`), an **animated nodding/turning head avatar** with live movement progress bar (`0% → 100%`), and a header **Mute / Unmute** toggle.
+  - Spoken voice feedback for live guidance and errors (`"Move to brighter light"`, `"Center your face in the circle"`, `"Live face required"`, `"Face does not match"`, `"Identity verified"`), preserving success audio after modal close and capping automatic retries so static photos never loop.
+- **Vision AI Anti-Spoofing & Credit Efficiency (`aiFaceVerificationService.ts`):**
+  - Removed deprecated 404 Groq model so `qwen/qwen3.8-27b` (`60s` `429` cooldown) falls back cleanly to Google Gemini (`gemini-3.5-flash-lite` / `gemini-flash-lite-latest`).
+  - Enforced on-device liveness gating before cloud Vision AI calls and hardened anti-spoof prompts against screen bezels, glare, pixel grids, and printed photos.
 
 ### Building & Running
 

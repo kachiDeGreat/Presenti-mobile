@@ -72,6 +72,7 @@ export const FaceScannerModal: React.FC<FaceScannerModalProps> = ({
   isMutedRef.current = isMuted;
   const scanSessionIdRef = useRef(0);
   const livenessFailuresRef = useRef(0);
+  const preserveSpeechOnCloseRef = useRef(false);
   const abortControllerRef = useRef<AbortController | null>(null);
   const errorResetTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const successTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -101,11 +102,36 @@ export const FaceScannerModal: React.FC<FaceScannerModalProps> = ({
     });
   }, []);
 
-  const clearPendingTimersAndAbort = useCallback(() => {
+  const speakErrorReason = useCallback(
+    (reason?: string) => {
+      if (!reason) return;
+      const lower = reason.toLowerCase();
+      if (lower.includes("light") || lower.includes("dark") || lower.includes("shadow")) {
+        speakPrompt("Move to brighter light", true);
+      } else if (lower.includes("fit") || lower.includes("center") || lower.includes("far")) {
+        speakPrompt("Center your face in the circle", true);
+      } else if (lower.includes("multiple")) {
+        speakPrompt("Only one face allowed", true);
+      } else if (lower.includes("eye")) {
+        speakPrompt("Open your eyes", true);
+      } else if (lower.includes("photo") || lower.includes("screen") || lower.includes("live")) {
+        speakPrompt("Live face required", true);
+      } else if (lower.includes("mismatch") || lower.includes("match")) {
+        speakPrompt("Face does not match", true);
+      } else if (lower.includes("no face") || lower.includes("no single")) {
+        speakPrompt("No face detected", true);
+      }
+    },
+    [speakPrompt]
+  );
+
+  const clearPendingTimersAndAbort = useCallback((preserveSpeech = false) => {
     scanSessionIdRef.current += 1;
-    try {
-      Speech.stop();
-    } catch {}
+    if (!preserveSpeech) {
+      try {
+        Speech.stop();
+      } catch {}
+    }
     if (abortControllerRef.current) {
       try {
         abortControllerRef.current.abort();
@@ -164,7 +190,7 @@ export const FaceScannerModal: React.FC<FaceScannerModalProps> = ({
     isMountedRef.current = true;
     return () => {
       isMountedRef.current = false;
-      clearPendingTimersAndAbort();
+      clearPendingTimersAndAbort(preserveSpeechOnCloseRef.current);
     };
   }, [clearPendingTimersAndAbort]);
 
@@ -248,6 +274,7 @@ export const FaceScannerModal: React.FC<FaceScannerModalProps> = ({
   // Reset state whenever modal opens or closes
   useEffect(() => {
     if (visible) {
+      preserveSpeechOnCloseRef.current = false;
       setCameraReady(false);
       resetToLiveCamera();
       if (permission && !permission.granted && permission.canAskAgain) {
@@ -255,7 +282,8 @@ export const FaceScannerModal: React.FC<FaceScannerModalProps> = ({
       }
     } else {
       setCameraReady(false);
-      clearPendingTimersAndAbort();
+      clearPendingTimersAndAbort(preserveSpeechOnCloseRef.current);
+      preserveSpeechOnCloseRef.current = false;
     }
   }, [visible, resetToLiveCamera, clearPendingTimersAndAbort]);
 
@@ -595,6 +623,7 @@ export const FaceScannerModal: React.FC<FaceScannerModalProps> = ({
         }
 
         if (!baselineBase64) {
+          speakPrompt("No face detected", true);
           showErrorAndAutoReset(
             "No face detected",
             "Look straight at the camera in good light.",
@@ -647,9 +676,11 @@ export const FaceScannerModal: React.FC<FaceScannerModalProps> = ({
           setScanState("confirm");
           setStatusMessage("Confirm Your Photo");
           setSubMessage("Make sure your face is clear, or retake below.");
+          speakPrompt("Photo captured", true);
           Vibration.vibrate([0, 50, 40, 50]);
         } else {
           setStep2State("error");
+          speakErrorReason(res.reason);
           showErrorAndAutoReset(
             res.reason || "Face Not Clear",
             res.guidance,
@@ -670,6 +701,7 @@ export const FaceScannerModal: React.FC<FaceScannerModalProps> = ({
         }
 
         if (res.verified) {
+          preserveSpeechOnCloseRef.current = true;
           setStep2State("done");
           setScanState("success");
           setStatusMessage("Biometric Identity Verified");
@@ -685,11 +717,15 @@ export const FaceScannerModal: React.FC<FaceScannerModalProps> = ({
               return;
             }
             onSuccess(dataUri);
-          }, 500);
+          }, 550);
         } else {
           // Wrong face or liveness failed -> stop verification, show error for 3s, then auto-reset
           setStep2State("error");
-          speakPrompt(!res.isLivePerson ? "Liveness check failed" : "Face does not match", true);
+          if (!res.isLivePerson) {
+            speakErrorReason(res.reason || "Live face required");
+          } else {
+            speakErrorReason(res.reason || "Face does not match");
+          }
           showErrorAndAutoReset(
             !res.isLivePerson ? "Liveness Check Failed" : "Verification Failed",
             res.reason,
@@ -873,6 +909,103 @@ export const FaceScannerModal: React.FC<FaceScannerModalProps> = ({
           </View>
         </View>
 
+        {/* Animated Head Avatar Guide (Nods or Turns live during Step 1) */}
+        {step1State === "active" && scanState === "analyzing" && (
+          <View style={styles.avatarGuideWrap}>
+            <View style={styles.avatarCircle}>
+              {/* Shoulders */}
+              <View style={styles.avatarShoulders} />
+              {/* Animated Head Silhouette */}
+              <Animated.View
+                style={[
+                  styles.avatarHead,
+                  {
+                    transform:
+                      livenessChallenge === "nod"
+                        ? [
+                            {
+                              translateY: nudgeAnim.interpolate({
+                                inputRange: [0, 1],
+                                outputRange: [-2, 6],
+                              }),
+                            },
+                            {
+                              scaleY: nudgeAnim.interpolate({
+                                inputRange: [0, 1],
+                                outputRange: [1, 0.92],
+                              }),
+                            },
+                          ]
+                        : [
+                            {
+                              translateX: nudgeAnim.interpolate({
+                                inputRange: [0, 1],
+                                outputRange: [-5, 5],
+                              }),
+                            },
+                            {
+                              scaleX: nudgeAnim.interpolate({
+                                inputRange: [0, 0.5, 1],
+                                outputRange: [0.92, 1, 0.92],
+                              }),
+                            },
+                          ],
+                  },
+                ]}
+              >
+                {/* Facial features shift inside head for realistic 3D nod / turn */}
+                <Animated.View
+                  style={[
+                    styles.avatarFaceFeatures,
+                    {
+                      transform:
+                        livenessChallenge === "nod"
+                          ? [
+                              {
+                                translateY: nudgeAnim.interpolate({
+                                  inputRange: [0, 1],
+                                  outputRange: [-1, 4],
+                                }),
+                              },
+                            ]
+                          : [
+                              {
+                                translateX: nudgeAnim.interpolate({
+                                  inputRange: [0, 1],
+                                  outputRange: [-4, 4],
+                                }),
+                              },
+                            ],
+                    },
+                  ]}
+                >
+                  <View style={styles.avatarEyesRow}>
+                    <View style={styles.avatarEye} />
+                    <View style={styles.avatarEye} />
+                  </View>
+                  <View style={styles.avatarMouth} />
+                </Animated.View>
+              </Animated.View>
+            </View>
+            <View style={styles.avatarProgressCol}>
+              <Text style={styles.avatarGuideLabel}>
+                {livenessChallenge === "nod" ? "COPY: NOD HEAD" : "COPY: TURN SLIGHTLY"}
+              </Text>
+              <View style={styles.avatarBarRow}>
+                <View style={styles.avatarBarTrack}>
+                  <View
+                    style={[
+                      styles.livenessBarFill,
+                      { width: `${Math.max(10, livenessProgress)}%` },
+                    ]}
+                  />
+                </View>
+                <Text style={styles.avatarPctText}>{livenessProgress}%</Text>
+              </View>
+            </View>
+          </View>
+        )}
+
         {/* Circular Floating Camera / Confirmation Portal */}
         <View style={styles.portalWrapper}>
           {!permission?.granted ? (
@@ -929,46 +1062,6 @@ export const FaceScannerModal: React.FC<FaceScannerModalProps> = ({
                       ]}
                       pointerEvents="none"
                     />
-                  )}
-
-                  {/* Animated Liveness Direction & Progress Overlay */}
-                  {step1State === "active" && scanState === "analyzing" && (
-                    <View style={styles.livenessOverlayPill} pointerEvents="none">
-                      <Animated.View
-                        style={{
-                          transform: [
-                            livenessChallenge === "nod"
-                              ? {
-                                  translateY: nudgeAnim.interpolate({
-                                    inputRange: [0, 1],
-                                    outputRange: [-3, 3],
-                                  }),
-                                }
-                              : {
-                                  translateX: nudgeAnim.interpolate({
-                                    inputRange: [0, 1],
-                                    outputRange: [-4, 4],
-                                  }),
-                                },
-                          ],
-                        }}
-                      >
-                        <Ionicons
-                          name={livenessChallenge === "nod" ? "swap-vertical" : "swap-horizontal"}
-                          size={16}
-                          color="#ffffff"
-                        />
-                      </Animated.View>
-                      <View style={styles.livenessBarTrack}>
-                        <View
-                          style={[
-                            styles.livenessBarFill,
-                            { width: `${Math.max(10, livenessProgress)}%` },
-                          ]}
-                        />
-                      </View>
-                      <Text style={styles.livenessPctText}>{livenessProgress}%</Text>
-                    </View>
                   )}
 
                   {/* Success Checkmark Overlay */}
@@ -1180,35 +1273,97 @@ const styles = StyleSheet.create({
     fontSize: 11.5,
     color: C.muted,
   },
-  livenessOverlayPill: {
-    position: "absolute",
-    bottom: 18,
-    alignSelf: "center",
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 8,
-    backgroundColor: "rgba(15, 23, 42, 0.78)",
-    paddingHorizontal: 12,
-    paddingVertical: 7,
-    borderRadius: 999,
-  },
-  livenessBarTrack: {
-    width: 72,
-    height: 6,
-    borderRadius: 3,
-    backgroundColor: "rgba(255,255,255,0.25)",
-    overflow: "hidden",
-  },
   livenessBarFill: {
     height: "100%",
     backgroundColor: C.success,
     borderRadius: 3,
   },
-  livenessPctText: {
+  avatarGuideWrap: {
+    flexDirection: "row",
+    alignItems: "center",
+    alignSelf: "center",
+    gap: 12,
+    marginTop: 12,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    borderRadius: 16,
+    backgroundColor: C.card,
+    borderWidth: 1,
+    borderColor: "rgba(45,129,255,0.22)",
+    ...shadow.card,
+  },
+  avatarCircle: {
+    width: 46,
+    height: 46,
+    borderRadius: 23,
+    backgroundColor: C.accentSoft,
+    alignItems: "center",
+    justifyContent: "center",
+    overflow: "hidden",
+  },
+  avatarShoulders: {
+    position: "absolute",
+    bottom: -4,
+    width: 32,
+    height: 14,
+    borderTopLeftRadius: 16,
+    borderTopRightRadius: 16,
+    backgroundColor: C.ink,
+    opacity: 0.25,
+  },
+  avatarHead: {
+    width: 24,
+    height: 28,
+    borderRadius: 12,
+    backgroundColor: C.ink,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  avatarFaceFeatures: {
+    alignItems: "center",
+    gap: 4,
+  },
+  avatarEyesRow: {
+    flexDirection: "row",
+    gap: 5,
+  },
+  avatarEye: {
+    width: 3.5,
+    height: 3.5,
+    borderRadius: 2,
+    backgroundColor: "#ffffff",
+  },
+  avatarMouth: {
+    width: 7,
+    height: 2,
+    borderRadius: 1,
+    backgroundColor: "rgba(255,255,255,0.85)",
+  },
+  avatarProgressCol: {
+    gap: 5,
+  },
+  avatarGuideLabel: {
+    ...T.labelSm,
+    fontSize: 11,
+    color: C.ink,
+  },
+  avatarBarRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+  },
+  avatarBarTrack: {
+    width: 92,
+    height: 6,
+    borderRadius: 3,
+    backgroundColor: "rgba(20, 39, 72, 0.12)",
+    overflow: "hidden",
+  },
+  avatarPctText: {
     fontFamily: MONO,
     fontSize: 11,
     fontWeight: "700",
-    color: "#ffffff",
+    color: C.ink2,
   },
   portalWrapper: {
     flex: 1,
