@@ -21,6 +21,8 @@ import { useToast } from "../context/ToastContext";
 import { C, MONO, R, S, T, shadow, ui, rf } from "../constants/premium";
 import { LocationPickerModal } from "../components/LocationPickerModal";
 import { ShiftScheduleEditor } from "../components/ShiftScheduleEditor";
+import { TimePickerModal } from "../components/TimePickerModal";
+import { format12Hour } from "../utils/timePolicy";
 import {
   ALL_COUNTRIES_AZ,
   QUICK_COUNTRIES,
@@ -140,6 +142,9 @@ export default function AdminOnboardingScreen() {
   const [daySchedules, setDaySchedules] = useState<Record<number, DaySchedule>>({});
   const [activeScheduleDay, setActiveScheduleDay] = useState<number>(1);
   const [shifts, setShifts] = useState<ShiftSchedule[]>(DEFAULT_SHIFTS);
+  const [activeTimePicker, setActiveTimePicker] = useState<
+    null | { field: "arrivalCutoff" | "lateTolerance" | "signOutTime"; title: string }
+  >(null);
 
   const updateShift = (shiftId: string, patch: Partial<ShiftSchedule>) => {
     setShifts((prev) =>
@@ -908,38 +913,50 @@ export default function AdminOnboardingScreen() {
 
               <View style={styles.row2}>
                 <View style={[styles.fieldGroup, { flex: 1 }]}>
-                  <Text style={styles.label}>WINDOW OPEN (24H)</Text>
-                  <TextInput
-                    style={styles.input}
-                    value={
-                      scheduleMode === "UNIFIED"
-                        ? arrivalCutoff
-                        : activeDaySched.arrivalCutoff || "08:00"
+                  <Text style={styles.label}>WINDOW OPEN</Text>
+                  <TouchableOpacity
+                    style={[styles.input, styles.timeTriggerBtn]}
+                    activeOpacity={0.75}
+                    onPress={() =>
+                      setActiveTimePicker({
+                        field: "arrivalCutoff",
+                        title: "Select Window Open Time",
+                      })
                     }
-                    onChangeText={(v) =>
-                      scheduleMode === "UNIFIED"
-                        ? setArrivalCutoff(v)
-                        : updateDaySchedule(activeScheduleDay, { arrivalCutoff: v })
-                    }
-                    placeholder="08:00"
-                  />
+                  >
+                    <Ionicons name="time-outline" size={16} color={C.accent} />
+                    <Text style={styles.timeTriggerText}>
+                      {format12Hour(
+                        scheduleMode === "UNIFIED"
+                          ? arrivalCutoff
+                          : activeDaySched.arrivalCutoff || "08:00"
+                      )}
+                    </Text>
+                    <Ionicons name="chevron-down" size={14} color={C.muted} />
+                  </TouchableOpacity>
                 </View>
                 <View style={[styles.fieldGroup, { flex: 1 }]}>
-                  <Text style={styles.label}>ON-TIME CUTOFF (24H)</Text>
-                  <TextInput
-                    style={styles.input}
-                    value={
-                      scheduleMode === "UNIFIED"
-                        ? lateTolerance
-                        : activeDaySched.lateTolerance || "08:30"
+                  <Text style={styles.label}>ON-TIME CUTOFF</Text>
+                  <TouchableOpacity
+                    style={[styles.input, styles.timeTriggerBtn]}
+                    activeOpacity={0.75}
+                    onPress={() =>
+                      setActiveTimePicker({
+                        field: "lateTolerance",
+                        title: "Select On-Time Cutoff",
+                      })
                     }
-                    onChangeText={(v) =>
-                      scheduleMode === "UNIFIED"
-                        ? setLateTolerance(v)
-                        : updateDaySchedule(activeScheduleDay, { lateTolerance: v })
-                    }
-                    placeholder="08:30"
-                  />
+                  >
+                    <Ionicons name="time-outline" size={16} color={C.accent} />
+                    <Text style={styles.timeTriggerText}>
+                      {format12Hour(
+                        scheduleMode === "UNIFIED"
+                          ? lateTolerance
+                          : activeDaySched.lateTolerance || "08:30"
+                      )}
+                    </Text>
+                    <Ionicons name="chevron-down" size={14} color={C.muted} />
+                  </TouchableOpacity>
                 </View>
               </View>
 
@@ -988,23 +1005,61 @@ export default function AdminOnboardingScreen() {
                 ? enableSignOut
                 : Boolean(activeDaySched.enableSignOut)) && (
                 <View style={styles.fieldGroup}>
-                  <Text style={styles.label}>SIGN-OUT OPEN TIME (24H)</Text>
-                  <TextInput
-                    style={styles.input}
-                    value={
-                      scheduleMode === "UNIFIED"
-                        ? signOutTime
-                        : activeDaySched.signOutTime || "17:00"
+                  <Text style={styles.label}>SIGN-OUT OPEN TIME</Text>
+                  <TouchableOpacity
+                    style={[styles.input, styles.timeTriggerBtn]}
+                    activeOpacity={0.75}
+                    onPress={() =>
+                      setActiveTimePicker({
+                        field: "signOutTime",
+                        title: "Select Sign-Out Open Time",
+                      })
                     }
-                    onChangeText={(v) =>
-                      scheduleMode === "UNIFIED"
-                        ? setSignOutTime(v)
-                        : updateDaySchedule(activeScheduleDay, { signOutTime: v })
-                    }
-                    placeholder="17:00"
-                  />
+                  >
+                    <Ionicons name="time-outline" size={16} color={C.accent} />
+                    <Text style={styles.timeTriggerText}>
+                      {format12Hour(
+                        scheduleMode === "UNIFIED"
+                          ? signOutTime
+                          : activeDaySched.signOutTime || "17:00"
+                      )}
+                    </Text>
+                    <Ionicons name="chevron-down" size={14} color={C.muted} />
+                  </TouchableOpacity>
                 </View>
               )}
+
+              <TimePickerModal
+                visible={Boolean(activeTimePicker)}
+                title={activeTimePicker?.title || "Select Time"}
+                selectedTime={
+                  activeTimePicker?.field === "arrivalCutoff"
+                    ? scheduleMode === "UNIFIED"
+                      ? arrivalCutoff
+                      : activeDaySched.arrivalCutoff || "08:00"
+                    : activeTimePicker?.field === "lateTolerance"
+                    ? scheduleMode === "UNIFIED"
+                      ? lateTolerance
+                      : activeDaySched.lateTolerance || "08:30"
+                    : scheduleMode === "UNIFIED"
+                    ? signOutTime
+                    : activeDaySched.signOutTime || "17:00"
+                }
+                onSelect={(val) => {
+                  if (!activeTimePicker) return;
+                  if (activeTimePicker.field === "arrivalCutoff") {
+                    if (scheduleMode === "UNIFIED") setArrivalCutoff(val);
+                    else updateDaySchedule(activeScheduleDay, { arrivalCutoff: val });
+                  } else if (activeTimePicker.field === "lateTolerance") {
+                    if (scheduleMode === "UNIFIED") setLateTolerance(val);
+                    else updateDaySchedule(activeScheduleDay, { lateTolerance: val });
+                  } else {
+                    if (scheduleMode === "UNIFIED") setSignOutTime(val);
+                    else updateDaySchedule(activeScheduleDay, { signOutTime: val });
+                  }
+                }}
+                onClose={() => setActiveTimePicker(null)}
+              />
                 </>
               )}
 
@@ -1417,5 +1472,17 @@ const styles = StyleSheet.create({
     ...T.labelSm,
     color: C.ink,
     fontSize: rf(11.5),
+  },
+  timeTriggerBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 6,
+  },
+  timeTriggerText: {
+    flex: 1,
+    fontSize: 14,
+    fontWeight: "700",
+    color: C.ink,
   },
 });

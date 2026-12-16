@@ -116,15 +116,6 @@ export default function OnboardingScreen() {
           setVerifiedOrg(organization);
           if (organization.churchCode) setChurchCodeInput(organization.churchCode);
         }
-        if (user?.email) {
-          loadFaceFromLocalVault(user.email, member?.id)
-            .then((vault) => {
-              if (active && vault?.facePhotoURL) {
-                setCapturedFaceUri((prev) => prev || vault.facePhotoURL);
-              }
-            })
-            .catch(() => {});
-        }
       })
       .catch(() => {
         draftLoadedRef.current = true;

@@ -155,6 +155,9 @@ MOBILE-APP/src/
 - **Universal Network Timeouts & Vision AI Resilience (`networkTimeout.ts`, `aiFaceVerificationService.ts`, `login.tsx`, `mobileEmailService.ts`):**
   - Added `withTimeout()` / `fetchWithTimeout()` across Login, Sign-Up/Reset OTP, Account Creation, Password Reset, Email dispatch, reference-photo download, and Face AI so slow/dropped mobile data never spins indefinitely.
   - Removed deprecated 404 Groq model and added `gemini-2.5-flash` as a 3rd Gemini fallback (`qwen/qwen3.8-27b` → `gemini-3.5-flash-lite` → `gemini-flash-lite-latest` → `gemini-2.5-flash`) to survive temporary `429`/`503` spikes while rejecting nose masks, eyeglasses, and photo/screen spoofs.
+- **Schedule UX & Local Face-Vault Isolation (`admin-onboarding.tsx`, `AdminManageTab.tsx`, `onboarding.tsx`, `organizationService.ts`, `AuthContext.tsx`):**
+  - Replaced raw text inputs in Unified and Custom Per-Day schedules (**Window Open**, **On-Time Cutoff**, and **Sign-Out Open Time**) with tappable `TimePickerModal` selectors formatted in 12-hour time.
+  - Scoped the local face vault strictly to matching email/member IDs, wiped local face data immediately when an admin deletes/unbinds a member, and prevented new worker onboarding from inheriting a previous account's face photo while preserving enrolled faces for returning users.
 
 ### Building & Running
 

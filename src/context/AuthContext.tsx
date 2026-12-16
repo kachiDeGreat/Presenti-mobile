@@ -32,6 +32,7 @@ import {
   updateMemberFaceEnrollment,
   hydrateMemberWithLocalFaceVault,
   saveFaceToLocalVault,
+  clearLocalFaceVault,
   enforceDeviceWorkerLock,
   saveDeviceWorkerLock,
   promoteEmailToAdminIfNotActiveWorker,
@@ -1124,7 +1125,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     const unsub = onSnapshot(
       memberRef,
       (snap) => {
-        if (!snap.exists()) return;
+        if (!snap.exists()) {
+          // Member was deleted/unbound by admin -> wipe local face vault and member state immediately
+          clearLocalFaceVault(user?.email, member?.id).catch(() => {});
+          setMember(null);
+          AsyncStorage.removeItem(STORAGE_KEY_MEMBER).catch(() => {});
+          return;
+        }
         const data = snap.data() as Partial<ChurchMember>;
         setMember((prev) => {
           if (!prev) return prev;

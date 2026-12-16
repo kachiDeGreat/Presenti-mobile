@@ -119,10 +119,13 @@ export async function loadFaceFromLocalVault(
     const rawDevice = await AsyncStorage.getItem(STORAGE_KEY_FACE_VAULT_DEVICE);
     if (rawDevice) {
       const parsed = JSON.parse(rawDevice) as LocalFaceVaultEntry;
-      if (
-        parsed?.facePhotoURL &&
-        (!cleanEmail || !parsed.email || parsed.email.toLowerCase() === cleanEmail)
-      ) {
+      const emailMatches = Boolean(
+        cleanEmail && parsed?.email && parsed.email.toLowerCase() === cleanEmail
+      );
+      const memberMatches = Boolean(
+        cleanMemberId && parsed?.memberId && parsed.memberId === cleanMemberId
+      );
+      if (parsed?.facePhotoURL && (emailMatches || memberMatches)) {
         return parsed;
       }
     }
