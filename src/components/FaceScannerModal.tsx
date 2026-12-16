@@ -597,9 +597,18 @@ export const FaceScannerModal: React.FC<FaceScannerModalProps> = ({
               setLivenessProgress(100);
               setStep1State("done");
               setStep2State("active");
-              setStatusMessage("Good! Hold still, verifying...");
+              setStatusMessage(
+                mode === "enroll"
+                  ? "Good! Hold still, registering..."
+                  : "Good! Hold still, verifying..."
+              );
               setSubMessage("Look straight at the camera");
-              speakPrompt("Good. Hold still, verifying", true);
+              speakPrompt(
+                mode === "enroll"
+                  ? "Good. Hold still, registering"
+                  : "Good. Hold still, verifying",
+                true
+              );
               try {
                 Vibration.vibrate([0, 40, 40, 40]);
               } catch {}
@@ -730,8 +739,14 @@ export const FaceScannerModal: React.FC<FaceScannerModalProps> = ({
         return;
       }
 
-      setStatusMessage("Verifying identity...");
-      setSubMessage("Liveness confirmed — matching your face");
+      setStatusMessage(
+        mode === "enroll" ? "Registering face..." : "Verifying identity..."
+      );
+      setSubMessage(
+        mode === "enroll"
+          ? "Liveness confirmed — checking photo quality"
+          : "Liveness confirmed — matching your face"
+      );
       const dataUri = `data:image/jpeg;base64,${baselineBase64}`;
 
       if (mode === "enroll") {
