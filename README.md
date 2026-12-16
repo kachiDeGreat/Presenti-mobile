@@ -56,33 +56,12 @@
 
 ---
 
-## System Architecture
+## How Verification Works
 
-```mermaid
-sequenceDiagram
-    actor Worker
-    participant Mobile as Presenti Mobile
-    participant Radios as Wi-Fi & Strict Fresh GPS
-    participant FaceAI as ML Kit + Presenti Vision AI
-    participant Cloud as Cloud Firestore
-
-    Worker->>Mobile: Tap "CLOCK IN FOR SHIFT"
-    Mobile->>Mobile: 1. Check shift window policy
-    Mobile->>Radios: 2. Verify Wi-Fi BSSID / Fresh Hardware GPS (no stale cache or mock GPS)
-    alt Outside Premises
-        Radios-->>Mobile: Rejected ("Outside Geofence")
-        Mobile-->>Worker: Block immediately (Face Scanner stays closed)
-    else On-Premise Confirmed
-        Mobile->>FaceAI: 3. Open Circular Face Scanner (Live ML Kit framing + AI liveness & match)
-        alt Face Mismatch or Spoof Detected
-            FaceAI-->>Mobile: Verification Failed
-            Mobile-->>Worker: Block Clock-In
-        else Face Verified
-            Mobile->>Mobile: Trap arrival timestamp & cache locally
-            Mobile->>Cloud: Sync attendance record
-        end
-    end
-```
+1. **Shift & Tampering Check:** When a worker taps **Clock In**, Presenti validates their assigned shift window and verifies device time against network time (issuing `1/3` → `3/3` tampering warnings and auto-suspending on strike 3).
+2. **Pre-Scan Physical Presence Gate:** Before opening the camera, Presenti checks Wi-Fi router `BSSID` (`HYBRID`) and/or strict fresh hardware GPS (`GEOFENCE_ONLY`) while blocking mock-GPS apps. Out-of-perimeter attempts are rejected immediately with zero AI calls.
+3. **Hands-Free On-Device Liveness (0 AI Credits):** The camera auto-starts and runs an on-device Google ML Kit randomized micro-challenge (**nod head** or **turn slightly**) with voice cues and an animated cartoon avatar to block phone-screen and printed photos locally.
+4. **Vision AI 1-to-1 Match & Live Sync:** Once liveness passes, the straight-on frame is matched against the worker's enrolled reference photo via Groq Vision (`qwen/qwen3.8-27b`) with automatic Google Gemini fallback, rejecting masks, eyeglasses, and mismatches before syncing the verified punch to Cloud Firestore.
 
 ---
 
@@ -158,8 +137,8 @@ MOBILE-APP/src/
 
 ## TCC Hackathon 2026 — Team & Pre-Sprint vs. Sprint Breakdown
 
-### Team Members
-- **Onyekachi Godswill Richard**
+### Team Members (Solo Build)
+- **Onyekachi Godswill Richard** — Solo Builder (Mobile App, Biometric Liveness, AI Verification & Admin Hub)
 
 ### Pre-Sprint Foundation (Existing Before Dec 14, 2026)
 - Firebase Auth (Google SSO, Email/Password + OTP) and Cloud Firestore workspace sync.
