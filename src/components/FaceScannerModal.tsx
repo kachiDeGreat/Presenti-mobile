@@ -131,12 +131,18 @@ export const FaceScannerModal: React.FC<FaceScannerModalProps> = ({
         speakPrompt("One face only", true);
       } else if (lower.includes("eye")) {
         speakPrompt("Open eyes", true);
-      } else if (lower.includes("photo") || lower.includes("screen") || lower.includes("live")) {
+      } else if (lower.includes("liveness") || lower.includes("movement") || lower.includes("nod")) {
+        speakPrompt("No movement detected", true);
+      } else if (lower.includes("photo") || lower.includes("screen") || lower.includes("live face") || lower.includes("spoof")) {
         speakPrompt("Live face only", true);
       } else if (lower.includes("mismatch") || lower.includes("match")) {
         speakPrompt("Face mismatch", true);
       } else if (lower.includes("no face") || lower.includes("no single")) {
         speakPrompt("No face", true);
+      } else if (lower.includes("time")) {
+        speakPrompt("Connection timed out", true);
+      } else {
+        speakPrompt(reason, true);
       }
     },
     [speakPrompt]
@@ -166,40 +172,42 @@ export const FaceScannerModal: React.FC<FaceScannerModalProps> = ({
   }, []);
 
   const handleCameraReady = useCallback(async () => {
-    if (isMountedRef.current) {
-      setCameraReady(true);
-    }
     try {
-      if (!cameraRef.current) return;
-      const sizes = await cameraRef.current.getAvailablePictureSizesAsync();
-      if (!Array.isArray(sizes) || sizes.length === 0) return;
+      if (cameraRef.current) {
+        const sizes = await cameraRef.current.getAvailablePictureSizesAsync();
+        if (Array.isArray(sizes) && sizes.length > 0) {
+          // Pick a compact 320p–640p resolution (~8-20KB JPEG, 4x fewer vision tokens)
+          const parsed = sizes
+            .map((raw) => {
+              const parts = raw.split("x").map((n) => parseInt(n, 10));
+              if (parts.length !== 2 || isNaN(parts[0]) || isNaN(parts[1])) return null;
+              const maxDim = Math.max(parts[0], parts[1]);
+              const minDim = Math.min(parts[0], parts[1]);
+              return { raw, maxDim, minDim };
+            })
+            .filter((x): x is { raw: string; maxDim: number; minDim: number } => Boolean(x));
 
-      // Pick a compact 320p–640p resolution (~8-20KB JPEG, 4x fewer vision tokens)
-      const parsed = sizes
-        .map((raw) => {
-          const parts = raw.split("x").map((n) => parseInt(n, 10));
-          if (parts.length !== 2 || isNaN(parts[0]) || isNaN(parts[1])) return null;
-          const maxDim = Math.max(parts[0], parts[1]);
-          const minDim = Math.min(parts[0], parts[1]);
-          return { raw, maxDim, minDim };
-        })
-        .filter((x): x is { raw: string; maxDim: number; minDim: number } => Boolean(x));
+          const ideal = parsed
+            .filter((s) => s.maxDim >= 480 && s.maxDim <= 640 && s.minDim >= 320)
+            .sort((a, b) => a.maxDim - b.maxDim)[0];
 
-      const ideal = parsed
-        .filter((s) => s.maxDim >= 480 && s.maxDim <= 640 && s.minDim >= 320)
-        .sort((a, b) => a.maxDim - b.maxDim)[0];
+          const fallbackMedium = parsed
+            .filter((s) => s.maxDim >= 320 && s.maxDim <= 800)
+            .sort((a, b) => a.maxDim - b.maxDim)[0];
 
-      const fallbackMedium = parsed
-        .filter((s) => s.maxDim >= 320 && s.maxDim <= 800)
-        .sort((a, b) => a.maxDim - b.maxDim)[0];
-
-      const fallbackSmall = parsed.sort((a, b) => a.maxDim - b.maxDim)[0];
-      const chosen = ideal?.raw || fallbackMedium?.raw || fallbackSmall?.raw;
-      if (chosen && isMountedRef.current) {
-        setPictureSize(chosen);
+          const fallbackSmall = parsed.sort((a, b) => a.maxDim - b.maxDim)[0];
+          const chosen = ideal?.raw || fallbackMedium?.raw || fallbackSmall?.raw;
+          if (chosen && isMountedRef.current) {
+            setPictureSize(chosen);
+          }
+        }
       }
     } catch {
       // Ignore if device camera driver does not report picture sizes
+    } finally {
+      if (isMountedRef.current) {
+        setCameraReady(true);
+      }
     }
   }, []);
 
@@ -214,6 +222,9 @@ export const FaceScannerModal: React.FC<FaceScannerModalProps> = ({
   // Pre-initialize ML Kit face detector and warm Android TTS engine on mount
   useEffect(() => {
     Speech.getAvailableVoicesAsync().catch(() => {});
+    try {
+      Speech.speak(" ", { volume: 0 });
+    } catch {}
     if (!detectorRef.current) {
       try {
         detectorRef.current = new RNMLKitFaceDetector({
@@ -271,7 +282,7 @@ export const FaceScannerModal: React.FC<FaceScannerModalProps> = ({
       setStatusMessage(reachedMax ? "Too Many Failed Attempts" : title);
       setSubMessage(
         reachedMax
-          ? "Scanner closed. Tap to try again when ready."
+          ? `${title}: ${subtitle} — Scanner closed.`
           : `${subtitle} (Attempt ${totalFailuresRef.current}/${MAX_FACE_ATTEMPTS})`
       );
       try {
@@ -280,13 +291,15 @@ export const FaceScannerModal: React.FC<FaceScannerModalProps> = ({
 
       if (reachedMax) {
         preserveSpeechOnCloseRef.current = true;
-        speakPrompt("Too many attempts. Try again later", true);
+        speakPrompt(`${title}. Too many attempts`, true);
         errorResetTimerRef.current = setTimeout(() => {
           if (!isMountedRef.current || !visibleRef.current) return;
           onCancel();
         }, 1600);
         return;
       }
+
+      speakErrorReason(title);
 
       if (!autoReset) return;
 
@@ -467,30 +480,12 @@ export const FaceScannerModal: React.FC<FaceScannerModalProps> = ({
     const controller = new AbortController();
     abortControllerRef.current = controller;
 
-    const challenge: LivenessChallenge = Math.random() < 0.5 ? "nod" : "turn";
-    const challengePrompt =
-      challenge === "nod" ? "Please nod your head" : "Turn your head slightly";
-    const challengeSub =
-      challenge === "nod"
-        ? "Nod your head down or up once"
-        : "Turn your head slightly left or right";
-    const challengeReminder =
-      challenge === "nod"
-        ? "Nod your head down once"
-        : "Turn your head slightly left or right";
-    const challengeThreshold = challenge === "nod" ? 7 : 8;
-
-    setLivenessChallenge(challenge);
     setLivenessProgress(0);
     setStep1State("active");
     setStep2State("pending");
     setScanState("analyzing");
-    setStatusMessage(challengePrompt);
-    setSubMessage(challengeSub);
-    speakPrompt(challengePrompt);
-    try {
-      Vibration.vibrate(45);
-    } catch {}
+    setStatusMessage("Checking frame...");
+    setSubMessage("Make sure only your face is in the frame");
 
     try {
       const isDetectorReady = () => {
@@ -530,10 +525,74 @@ export const FaceScannerModal: React.FC<FaceScannerModalProps> = ({
       }
 
       if (isDetectorReady()) {
-        // Phase 1: Liveness FIRST — track pitch (nod) or yaw (turn) range
+        // FIRST CHECK: Ensure there are no multiple faces in the frame before starting liveness
         let minAngle: number | null = null;
         let maxAngle: number | null = null;
         let faceSeenAtMs: number | null = null;
+
+        const challenge: LivenessChallenge = Math.random() < 0.5 ? "nod" : "turn";
+        const challengePrompt =
+          challenge === "nod" ? "Please nod your head" : "Turn your head slightly";
+        const challengeSub =
+          challenge === "nod"
+            ? "Nod your head down or up once"
+            : "Turn your head slightly left or right";
+        const challengeReminder =
+          challenge === "nod"
+            ? "Nod your head down once"
+            : "Turn your head slightly left or right";
+        const challengeThreshold = challenge === "nod" ? 7 : 8;
+
+        if (cameraRef.current) {
+          const preFrame = await cameraRef.current.takePictureAsync({
+            base64: false,
+            quality: 0.14,
+            shutterSound: false,
+          });
+          if (
+            !isMountedRef.current ||
+            !visibleRef.current ||
+            scanSessionIdRef.current !== sessionId ||
+            controller.signal.aborted
+          ) {
+            return;
+          }
+          if (preFrame?.uri) {
+            const preDet = await detectorRef.current?.detectFaces(preFrame.uri);
+            const preFaces = preDet?.faces || [];
+            if (preFaces.length > 1) {
+              setStep1State("error");
+              showErrorAndAutoReset(
+                "Multiple Faces Detected",
+                "Only one face allowed in the frame.",
+                [0, 100, 60, 100],
+                true
+              );
+              return;
+            }
+            if (preFaces.length === 1) {
+              const initAngle =
+                challenge === "nod"
+                  ? preFaces[0].headEulerAngleX
+                  : preFaces[0].headEulerAngleY;
+              if (typeof initAngle === "number") {
+                minAngle = initAngle;
+                maxAngle = initAngle;
+                faceSeenAtMs = Date.now();
+              }
+            }
+          }
+        }
+
+        setLivenessChallenge(challenge);
+        setStatusMessage(challengePrompt);
+        setSubMessage(challengeSub);
+        speakPrompt(challengePrompt);
+        try {
+          Vibration.vibrate(45);
+        } catch {}
+
+        // Phase 1: Liveness FIRST — track pitch (nod) or yaw (turn) range
         let reminded = false;
         let livenessPassed = false;
 
@@ -567,9 +626,14 @@ export const FaceScannerModal: React.FC<FaceScannerModalProps> = ({
             continue;
           }
           if (nodFaces.length > 1) {
-            setSubMessage("Only one face allowed");
-            await new Promise((r) => setTimeout(r, 60));
-            continue;
+            setStep1State("error");
+            showErrorAndAutoReset(
+              "Multiple Faces Detected",
+              "Only one face allowed in the frame.",
+              [0, 100, 60, 100],
+              true
+            );
+            return;
           }
 
           const curAngle =
@@ -660,7 +724,7 @@ export const FaceScannerModal: React.FC<FaceScannerModalProps> = ({
 
           const probe = await cameraRef.current.takePictureAsync({
             base64: true,
-            quality: 0.22,
+            quality: 0.42,
             shutterSound: false,
           });
           if (!probe?.uri || !probe?.base64) {
@@ -678,10 +742,14 @@ export const FaceScannerModal: React.FC<FaceScannerModalProps> = ({
             continue;
           }
           if (faces.length > 1) {
-            setStatusMessage("Only one face allowed");
-            setSubMessage("Make sure nobody else is in the frame");
-            await new Promise((r) => setTimeout(r, 180));
-            continue;
+            setStep2State("error");
+            showErrorAndAutoReset(
+              "Multiple Faces Detected",
+              "Only one face allowed in the frame.",
+              [0, 100, 60, 100],
+              true
+            );
+            return;
           }
 
           const candidate = faces[0];
@@ -774,7 +842,6 @@ export const FaceScannerModal: React.FC<FaceScannerModalProps> = ({
           Vibration.vibrate([0, 50, 40, 50]);
         } else {
           setStep2State("error");
-          speakErrorReason(res.reason);
           showErrorAndAutoReset(
             res.reason || "Face Not Clear",
             res.guidance,
@@ -815,16 +882,38 @@ export const FaceScannerModal: React.FC<FaceScannerModalProps> = ({
             onSuccess(dataUri);
           }, 550);
         } else {
-          // Wrong face or liveness failed -> stop verification, show error for 3s, then auto-reset
+          // Wrong face, obstruction, lighting, or spoof -> show the exact reason instead of generic "Verification Failed"
           setStep2State("error");
-          if (!res.isLivePerson) {
-            speakErrorReason(res.reason || "Live face required");
-          } else {
-            speakErrorReason(res.reason || "Face does not match");
+          const rawReason = (res.reason || "").trim();
+          const lowerReason = rawReason.toLowerCase();
+          let errorTitle = rawReason || (!res.isLivePerson ? "Live face only" : "Face mismatch");
+          let errorSubtitle = rawReason || "Live face does not match the enrolled account owner.";
+
+          if (lowerReason.includes("mask") || lowerReason.includes("cover")) {
+            errorTitle = "Remove mask";
+            errorSubtitle = "Take off your face mask and try again.";
+          } else if (lowerReason.includes("glass")) {
+            errorTitle = "Remove glasses";
+            errorSubtitle = "Take off your glasses for a clear scan.";
+          } else if (lowerReason.includes("light") || lowerReason.includes("dark") || lowerReason.includes("shadow")) {
+            errorTitle = "Poor lighting";
+            errorSubtitle = "Move to a brighter spot and look straight ahead.";
+          } else if (!res.isLivePerson || lowerReason.includes("photo") || lowerReason.includes("screen") || lowerReason.includes("live")) {
+            errorTitle = "Live face only";
+            errorSubtitle = "No photos or screens — use your live face.";
+          } else if (lowerReason.includes("confidence")) {
+            errorTitle = "Face mismatch";
+            errorSubtitle = rawReason;
+          } else if (lowerReason.includes("mismatch") || lowerReason.includes("match") || lowerReason.includes("different")) {
+            errorTitle = "Face mismatch";
+            errorSubtitle = rawReason.includes(":")
+              ? rawReason
+              : "Live face does not match the enrolled account owner.";
           }
+
           showErrorAndAutoReset(
-            !res.isLivePerson ? "Liveness Check Failed" : "Verification Failed",
-            res.reason,
+            errorTitle,
+            errorSubtitle,
             [0, 100, 60, 100]
           );
         }
@@ -1187,7 +1276,7 @@ export const FaceScannerModal: React.FC<FaceScannerModalProps> = ({
                   )}
 
                   {/* Dotted Face Alignment Oval */}
-                  {scanState !== "success" && scanState !== "confirm" && (
+                  {scanState !== "success" && scanState !== "confirm" && scanState !== "error" && (
                     <View
                       style={[
                         styles.faceGuideOval,
@@ -1195,6 +1284,15 @@ export const FaceScannerModal: React.FC<FaceScannerModalProps> = ({
                       ]}
                       pointerEvents="none"
                     />
+                  )}
+
+                  {/* Error Red X Overlay */}
+                  {scanState === "error" && (
+                    <View style={styles.errorOverlay}>
+                      <View style={styles.errorCrossCircle}>
+                        <Ionicons name="close" size={48} color="#ffffff" />
+                      </View>
+                    </View>
                   )}
 
                   {/* Success Checkmark Overlay */}
@@ -1623,9 +1721,9 @@ const styles = StyleSheet.create({
     gap: 18,
   },
   outerRing: {
-    width: 280,
-    height: 280,
-    borderRadius: 140,
+    width: 316,
+    height: 316,
+    borderRadius: 158,
     borderWidth: 5,
     alignItems: "center",
     justifyContent: "center",
@@ -1633,9 +1731,9 @@ const styles = StyleSheet.create({
     ...shadow.raised,
   },
   circleMask: {
-    width: 258,
-    height: 258,
-    borderRadius: 129,
+    width: 296,
+    height: 296,
+    borderRadius: 148,
     overflow: "hidden",
     position: "relative",
     backgroundColor: "#0f172a",
@@ -1646,11 +1744,11 @@ const styles = StyleSheet.create({
   },
   faceGuideOval: {
     position: "absolute",
-    top: 26,
-    left: 44,
-    right: 44,
-    bottom: 26,
-    borderRadius: 100,
+    top: 22,
+    left: 36,
+    right: 36,
+    bottom: 22,
+    borderRadius: 120,
     borderWidth: 2,
     borderStyle: "dashed",
     borderColor: "rgba(255, 255, 255, 0.65)",
@@ -1685,6 +1783,24 @@ const styles = StyleSheet.create({
     height: 82,
     borderRadius: 41,
     backgroundColor: C.success,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  errorOverlay: {
+    position: "absolute",
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    backgroundColor: "rgba(220, 38, 38, 0.35)",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  errorCrossCircle: {
+    width: 82,
+    height: 82,
+    borderRadius: 41,
+    backgroundColor: C.danger,
     alignItems: "center",
     justifyContent: "center",
   },

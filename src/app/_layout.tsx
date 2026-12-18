@@ -1,5 +1,6 @@
 import { Stack } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
+import * as Speech from 'expo-speech';
 import React, { useEffect } from 'react';
 import { Platform, Text, TextInput, UIManager } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
@@ -29,6 +30,14 @@ import { StatusBar } from 'expo-status-bar';
 
 function RootNavigator() {
   const { isLoading } = useAuth();
+
+  useEffect(() => {
+    // Pre-bind and warm Android TTS engine on app startup so Face Scanner voice cues fire instantly
+    Speech.getAvailableVoicesAsync().catch(() => {});
+    try {
+      Speech.speak(' ', { volume: 0 });
+    } catch {}
+  }, []);
 
   useEffect(() => {
     if (!isLoading) {

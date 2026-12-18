@@ -303,6 +303,44 @@ export async function enforceDeviceWorkerLock(params: {
     } catch {}
 
     if (lock && lock.orgId && lock.memberId) {
+      const localLockedEmail = (lock.email || '').trim().toLowerCase();
+      // Fast path (0ms): if this phone is already locally locked to this exact worker & org,
+      // return immediately and verify cloud status silently in the background.
+      if (
+        cleanEmail &&
+        localLockedEmail === cleanEmail &&
+        lock.deviceId === cleanDeviceId &&
+        (!targetOrgId || targetOrgId === lock.orgId)
+      ) {
+        if (db) {
+          const lockSnapshot = lock;
+          void Promise.all([
+            getDoc(doc(db, 'churches', lockSnapshot.orgId)),
+            getDoc(doc(db, 'churches', lockSnapshot.orgId, 'members', lockSnapshot.memberId)),
+          ])
+            .then(async ([orgSnap, memberSnap]) => {
+              const memBound = (memberSnap.data()?.boundDeviceId || '').trim();
+              if (
+                !orgSnap.exists() ||
+                !memberSnap.exists() ||
+                !memBound ||
+                memBound === 'UNBOUND' ||
+                memBound !== cleanDeviceId
+              ) {
+                await clearDeviceWorkerLock(cleanDeviceId);
+                await clearLocalFaceVault(localLockedEmail, lockSnapshot.memberId);
+                await AsyncStorage.multiRemove([
+                  STORAGE_KEY_ORG,
+                  STORAGE_KEY_ANCHORS,
+                  STORAGE_KEY_MEMBER,
+                ]).catch(() => {});
+              }
+            })
+            .catch(() => {});
+        }
+        return;
+      }
+
       // Verify whether the member & org still exist in Firestore and are still bound to this device
       let stillActiveInCloud = true;
       let resolvedOrgName = lock.orgName || 'their organization';

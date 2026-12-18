@@ -13,6 +13,8 @@ const VISION_MODELS = [
 
 // Local 60s cooldown per Groq model after HTTP 429 so we skip straight to the next fast model in 0ms
 const groqCooldownUntil: Record<string, number> = {};
+// Round-robin cursor so successive calls distribute across all configured Groq keys
+let groqKeyCursor = 0;
 // In-memory cache of reference photo base64 so repeat scans don't re-download over HTTPS
 const refBase64Cache = new Map<string, string>();
 
@@ -20,8 +22,41 @@ function getApiKey(): string {
   return (process.env.EXPO_PUBLIC_GEMINI_API_KEY || "").trim();
 }
 
-function getGroqApiKey(): string {
-  return (process.env.EXPO_PUBLIC_GROQ_API_KEY || "").trim();
+function getGroqApiKeys(): string[] {
+  const multi = (process.env.EXPO_PUBLIC_GROQ_API_KEYS || "")
+    .split(",")
+    .map((k) => k.trim())
+    .filter(Boolean);
+  const numbered = [
+    process.env.EXPO_PUBLIC_GROQ_API_KEY_2,
+    process.env.EXPO_PUBLIC_GROQ_API_KEY_3,
+    process.env.EXPO_PUBLIC_GROQ_API_KEY_4,
+    process.env.EXPO_PUBLIC_GROQ_API_KEY_5,
+    process.env.EXPO_PUBLIC_GROQ_API_KEY_6,
+    process.env.EXPO_PUBLIC_GROQ_API_KEY_7,
+    process.env.EXPO_PUBLIC_GROQ_API_KEY_8,
+    process.env.EXPO_PUBLIC_GROQ_API_KEY,
+  ]
+    .map((k) => (k || "").trim())
+    .filter(Boolean);
+
+  const seen = new Set<string>();
+  const keys: string[] = [];
+  for (const k of [...multi, ...numbered]) {
+    if (!seen.has(k)) {
+      seen.add(k);
+      keys.push(k);
+    }
+  }
+  return keys;
+}
+
+/** Silently preloads the worker's enrolled reference photo into RAM so Clock-In verification has 0ms download lag. */
+export async function preloadReferenceFace(urlOrDataUri?: string): Promise<void> {
+  if (!urlOrDataUri) return;
+  try {
+    await urlToBase64(urlOrDataUri);
+  } catch { }
 }
 
 export interface FaceEnrollmentResult {
@@ -139,8 +174,8 @@ async function callGroqVisionJSON<T>(
   imagesBase64: string[],
   timeoutMs: number = 4500
 ): Promise<T | null> {
-  const groqKey = getGroqApiKey();
-  if (!groqKey) return null;
+  const groqKeys = getGroqApiKeys();
+  if (groqKeys.length === 0) return null;
 
   const content: Array<Record<string, unknown>> = [
     { type: "text", text: prompt },
@@ -151,64 +186,72 @@ async function callGroqVisionJSON<T>(
   ];
 
   const now = Date.now();
+  const startOffset = groqKeyCursor % groqKeys.length;
+  groqKeyCursor = (groqKeyCursor + 1) % groqKeys.length;
+
   for (const groqModel of GROQ_VISION_MODELS) {
-    if (groqCooldownUntil[groqModel] && now < groqCooldownUntil[groqModel]) {
-      continue;
-    }
-
-    const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
-
-    try {
-      const res = await fetch("https://api.groq.com/openai/v1/chat/completions", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${groqKey}`,
-        },
-        body: JSON.stringify({
-          model: groqModel,
-          messages: [{ role: "user", content }],
-          temperature: 0.1,
-          max_tokens: 300,
-          response_format: { type: "json_object" },
-          ...(groqModel.includes("qwen") ? { reasoning_effort: "none" } : {}),
-        }),
-        signal: controller.signal,
-      });
-      clearTimeout(timeoutId);
-
-      if (!res.ok) {
-        const errBody = await res.text().catch(() => "");
-        console.warn(`[FaceAI] Groq ${groqModel} HTTP ${res.status}:`, errBody.slice(0, 180));
-        if (res.status === 429) {
-          groqCooldownUntil[groqModel] = Date.now() + 60_000;
-        }
+    for (let i = 0; i < groqKeys.length; i++) {
+      const keyIdx = (startOffset + i) % groqKeys.length;
+      const groqKey = groqKeys[keyIdx];
+      const cooldownKey = `${groqModel}:${keyIdx}`;
+      if (groqCooldownUntil[cooldownKey] && now < groqCooldownUntil[cooldownKey]) {
         continue;
       }
 
-      const data = await res.json().catch(() => ({}));
-      const rawText = String(data?.choices?.[0]?.message?.content || "").trim();
-      if (!rawText) continue;
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
 
-      const cleaned = rawText
-        .replace(/<think>[\s\S]*?<\/think>/gi, "")
-        .replace(/^```json\s*/i, "")
-        .replace(/^```\s*/i, "")
-        .replace(/```$/i, "")
-        .trim();
+      try {
+        const res = await fetch("https://api.groq.com/openai/v1/chat/completions", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${groqKey}`,
+          },
+          body: JSON.stringify({
+            model: groqModel,
+            messages: [{ role: "user", content }],
+            temperature: 0.1,
+            max_tokens: 300,
+            response_format: { type: "json_object" },
+            ...(groqModel.includes("qwen") ? { reasoning_effort: "none" } : {}),
+          }),
+          signal: controller.signal,
+        });
+        clearTimeout(timeoutId);
 
-      const firstBrace = cleaned.indexOf("{");
-      const lastBrace = cleaned.lastIndexOf("}");
-      const jsonSlice =
-        firstBrace !== -1 && lastBrace > firstBrace
-          ? cleaned.slice(firstBrace, lastBrace + 1)
-          : cleaned;
+        if (!res.ok) {
+          const errBody = await res.text().catch(() => "");
+          console.warn(`[FaceAI] Groq ${groqModel} (key #${keyIdx + 1}) HTTP ${res.status}:`, errBody.slice(0, 180));
+          if (res.status === 429) {
+            groqCooldownUntil[cooldownKey] = Date.now() + 60_000;
+          }
+          continue;
+        }
 
-      return JSON.parse(jsonSlice) as T;
-    } catch (err: any) {
-      clearTimeout(timeoutId);
-      console.warn(`[FaceAI] Groq ${groqModel} failed:`, err?.message || err);
+        const data = await res.json().catch(() => ({}));
+        const rawText = String(data?.choices?.[0]?.message?.content || "").trim();
+        if (!rawText) continue;
+
+        const cleaned = rawText
+          .replace(/<think>[\s\S]*?<\/think>/gi, "")
+          .replace(/^```json\s*/i, "")
+          .replace(/^```\s*/i, "")
+          .replace(/```$/i, "")
+          .trim();
+
+        const firstBrace = cleaned.indexOf("{");
+        const lastBrace = cleaned.lastIndexOf("}");
+        const jsonSlice =
+          firstBrace !== -1 && lastBrace > firstBrace
+            ? cleaned.slice(firstBrace, lastBrace + 1)
+            : cleaned;
+
+        return JSON.parse(jsonSlice) as T;
+      } catch (err: any) {
+        clearTimeout(timeoutId);
+        console.warn(`[FaceAI] Groq ${groqModel} (key #${keyIdx + 1}) failed:`, err?.message || err);
+      }
     }
   }
 
@@ -250,14 +293,13 @@ export async function verifyFaceEnrollment(
   }
 
   const prompt = `Analyze this selfie for biometric attendance enrollment.
-Be fair about normal indoor lighting: accept ONLY if it shows a single live uncovered human face clearly visible in a real environment and eyes, nose, and mouth are completely unobstructed.
+On-device face framing and centering already passed, so do NOT reject normal centered, slightly close, or slightly off-center indoor selfies as "Center face" or "No face" as long as the person's eyes, nose, and mouth are visible.
+Be fair about normal indoor lighting and mild grain: accept if it shows a single live uncovered human face in a real environment with eyes, nose, and mouth visible.
 STRICT RULES:
 - Reject any nose mask / face mask / scarf / hand covering nose or mouth -> reason: "Remove mask", guidance: "Take off your face mask and try again."
 - Reject any eyeglasses / sunglasses / tinted lenses -> reason: "Remove glasses", guidance: "Take off your glasses for a clear scan."
 - Reject any phone/tablet/laptop screen, bezels, moire/pixel grid, glare, or printed photo -> reason: "Live face only", guidance: "No photos or screens."
-- No face or >1 face -> reason: "No face", guidance: "Center only your face inside the circle."
-- Too dark / backlit / shadows hide features -> reason: "Poor lighting", guidance: "Move to a brighter spot."
-- Face cut off, too far, or off-center -> reason: "Center face", guidance: "Fit your full face inside the circle."
+- Completely missing face, multiple faces, or face totally unrecognizable/pitch-black -> reason: "Poor lighting" or "No face", guidance: "Move to a brighter spot."
 Return ONLY valid JSON:
 {
   "valid": boolean,
@@ -335,7 +377,7 @@ Image 1: enrolled owner. Image 2: live camera (eyes open, straight-on).
 Rules:
 1. If Image 2 has no clear face or is too dark, set verified=false, isLivePerson=false, confidence=0, reason="Poor lighting" (or "No face").
 2. OBSTRUCTIONS: If Image 2 shows a nose/face mask or covering over nose/mouth, set verified=false, isLivePerson=true, confidence=0, reason="Remove mask". If Image 2 shows eyeglasses or sunglasses, set verified=false, isLivePerson=true, confidence=0, reason="Remove glasses".
-3. Compare unique facial structure (eyes, nose bridge, jawline, cheekbones, proportions) between Image 1 and Image 2. Never match two different people. If different individuals, set verified=false, confidence<40, reason="Face mismatch".
+3. Compare unique facial bone structure and geometry (eye spacing, nose bridge, jawline, cheekbones, proportions) between Image 1 and Image 2; ignore makeup, lighting tint, or hairstyle changes. Never match two different people. If different individuals, set verified=false, confidence<40, reason="Face mismatch: different facial features".
 4. STRICT ANTI-SPOOFING: Check Image 2 carefully for any sign of a phone/tablet/monitor screen, pixel grid, moire pattern, glass glare, printed paper edges, or a flat 2D photo being held up. If it looks like a photo or screen, set isLivePerson=false, verified=false, confidence=0, reason="Live face only".
 Return ONLY JSON: {"verified":boolean,"confidence":number,"isLivePerson":boolean,"reason":string}`;
 
@@ -356,14 +398,21 @@ Return ONLY JSON: {"verified":boolean,"confidence":number,"isLivePerson":boolean
     };
   }
 
+  const verified = Boolean(
+    result.verified && result.isLivePerson && (result.confidence ?? 0) >= 75
+  );
+  const lowConfidence =
+    Boolean(result.verified && result.isLivePerson) && (result.confidence ?? 0) < 75;
+
   return {
-    verified: Boolean(result.verified && result.isLivePerson && (result.confidence ?? 0) >= 75),
+    verified,
     confidence: Number(result.confidence ?? 0),
     isLivePerson: Boolean(result.isLivePerson),
-    reason:
-      result.reason ||
-      (result.verified
-        ? "Biometric identity confirmed."
-        : "Face mismatch: Live face does not match the enrolled account owner."),
+    reason: verified
+      ? result.reason || "Biometric identity confirmed."
+      : lowConfidence
+        ? "Low match confidence — move to brighter light and look straight ahead."
+        : result.reason ||
+        "Face mismatch: Live face does not match the enrolled account owner.",
   };
 }
