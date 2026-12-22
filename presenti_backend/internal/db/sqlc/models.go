@@ -28,6 +28,7 @@ type Attendance struct {
 	FaceConfidence     *float64           `json:"face_confidence"`
 	ClientPunchID      string             `json:"client_punch_id"`
 	CreatedAt          pgtype.Timestamptz `json:"created_at"`
+	FaceVerificationID pgtype.UUID        `json:"face_verification_id"`
 }
 
 type Department struct {
@@ -68,6 +69,31 @@ type EmailVerification struct {
 	LockedUntil pgtype.Timestamptz `json:"locked_until"`
 }
 
+type FaceChallenge struct {
+	ID         pgtype.UUID        `json:"id"`
+	UserID     pgtype.UUID        `json:"user_id"`
+	Purpose    string             `json:"purpose"`
+	Actions    []byte             `json:"actions"`
+	ExpiresAt  pgtype.Timestamptz `json:"expires_at"`
+	ConsumedAt pgtype.Timestamptz `json:"consumed_at"`
+	CreatedAt  pgtype.Timestamptz `json:"created_at"`
+}
+
+type FaceVerification struct {
+	ID           pgtype.UUID        `json:"id"`
+	UserID       pgtype.UUID        `json:"user_id"`
+	ChallengeID  pgtype.UUID        `json:"challenge_id"`
+	Purpose      string             `json:"purpose"`
+	Verified     bool               `json:"verified"`
+	Reason       string             `json:"reason"`
+	Similarity   *float64           `json:"similarity"`
+	Liveness     *float64           `json:"liveness"`
+	ModelVersion string             `json:"model_version"`
+	ExpiresAt    pgtype.Timestamptz `json:"expires_at"`
+	ConsumedAt   pgtype.Timestamptz `json:"consumed_at"`
+	CreatedAt    pgtype.Timestamptz `json:"created_at"`
+}
+
 type Membership struct {
 	ID               pgtype.UUID        `json:"id"`
 	OrganizationID   pgtype.UUID        `json:"organization_id"`
@@ -104,28 +130,30 @@ type Notification struct {
 }
 
 type Organization struct {
-	ID               pgtype.UUID        `json:"id"`
-	Code             string             `json:"code"`
-	Name             string             `json:"name"`
-	Branch           string             `json:"branch"`
-	AdminName        string             `json:"admin_name"`
-	AdminEmail       string             `json:"admin_email"`
-	AdminPhone       string             `json:"admin_phone"`
-	VerificationMode string             `json:"verification_mode"`
-	SsidHint         string             `json:"ssid_hint"`
-	TargetBssid      string             `json:"target_bssid"`
-	Latitude         float64            `json:"latitude"`
-	Longitude        float64            `json:"longitude"`
-	RadiusMeters     int32              `json:"radius_meters"`
-	IsCalibrated     bool               `json:"is_calibrated"`
-	PolicySettings   []byte             `json:"policy_settings"`
-	ScheduleMode     string             `json:"schedule_mode"`
-	CreatedAt        pgtype.Timestamptz `json:"created_at"`
-	UpdatedAt        pgtype.Timestamptz `json:"updated_at"`
-	Country          string             `json:"country"`
-	Region           *string            `json:"region"`
-	City             *string            `json:"city"`
-	Timezone         string             `json:"timezone"`
+	ID                           pgtype.UUID        `json:"id"`
+	Code                         string             `json:"code"`
+	Name                         string             `json:"name"`
+	Branch                       string             `json:"branch"`
+	AdminName                    string             `json:"admin_name"`
+	AdminEmail                   string             `json:"admin_email"`
+	AdminPhone                   string             `json:"admin_phone"`
+	VerificationMode             string             `json:"verification_mode"`
+	SsidHint                     string             `json:"ssid_hint"`
+	TargetBssid                  string             `json:"target_bssid"`
+	Latitude                     float64            `json:"latitude"`
+	Longitude                    float64            `json:"longitude"`
+	RadiusMeters                 int32              `json:"radius_meters"`
+	IsCalibrated                 bool               `json:"is_calibrated"`
+	PolicySettings               []byte             `json:"policy_settings"`
+	ScheduleMode                 string             `json:"schedule_mode"`
+	CreatedAt                    pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt                    pgtype.Timestamptz `json:"updated_at"`
+	Country                      string             `json:"country"`
+	Region                       *string            `json:"region"`
+	City                         *string            `json:"city"`
+	Timezone                     string             `json:"timezone"`
+	FaceVerificationRequired     bool               `json:"face_verification_required"`
+	AllowDeviceBiometricFallback bool               `json:"allow_device_biometric_fallback"`
 }
 
 type PasswordReset struct {
@@ -162,4 +190,16 @@ type User struct {
 	WelcomeEmailSentAt pgtype.Timestamptz `json:"welcome_email_sent_at"`
 	Role               string             `json:"role"`
 	GoogleSub          *string            `json:"google_sub"`
+}
+
+type UserFaceEnrollment struct {
+	ID                  pgtype.UUID        `json:"id"`
+	UserID              pgtype.UUID        `json:"user_id"`
+	EmbeddingCiphertext []byte             `json:"embedding_ciphertext"`
+	EmbeddingNonce      []byte             `json:"embedding_nonce"`
+	EmbeddingDim        int32              `json:"embedding_dim"`
+	ModelVersion        string             `json:"model_version"`
+	KeyVersion          int32              `json:"key_version"`
+	CreatedAt           pgtype.Timestamptz `json:"created_at"`
+	UpdatedAt           pgtype.Timestamptz `json:"updated_at"`
 }

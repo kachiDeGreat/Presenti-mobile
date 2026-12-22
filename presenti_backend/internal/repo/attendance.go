@@ -44,6 +44,7 @@ func (r *AttendanceRepository) Create(
 		BiometricVerified:  record.BiometricVerified,
 		FaceVerified:       record.FaceVerified,
 		FaceConfidence:     record.FaceConfidence,
+		FaceVerificationID: optionalUUIDToPG(record.FaceVerificationID),
 		ClientPunchID:      record.ClientPunchID,
 	})
 	if err != nil {
@@ -303,6 +304,7 @@ func mapAttendance(row sqlc.Attendance) *models.Attendance {
 		BiometricVerified:  row.BiometricVerified,
 		FaceVerified:       row.FaceVerified,
 		FaceConfidence:     row.FaceConfidence,
+		FaceVerificationID: uuidPtr(row.FaceVerificationID),
 		ClientPunchID:      row.ClientPunchID,
 		CreatedAt:          row.CreatedAt.Time,
 	}

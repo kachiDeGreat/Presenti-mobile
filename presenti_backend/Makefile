@@ -7,7 +7,7 @@ export
 MIGRATE = migrate
 MIGRATIONS_PATH = ./migrations
 
-.PHONY: list migrate-up migrate-down migrate-down-all migrate-create migrate-version migrate-force swagger build dev dev-api dev-worker test test-race smoke docker-up docker-down docker-logs docker-reset docker-ps
+.PHONY: list migrate-up migrate-down migrate-down-all migrate-create migrate-version migrate-force swagger build dev dev-api dev-worker dev-face test test-race smoke docker-up docker-down docker-logs docker-reset docker-ps
 
 # Display all available commands
 list:
@@ -16,9 +16,10 @@ list:
 	@echo "================================="
 	@echo ""
 	@echo "Development:"
-	@echo "  make dev              Start API and worker concurrently"
+	@echo "  make dev              Start API, worker and face service concurrently"
 	@echo "  make dev-api          Start API with Air hot reload"
 	@echo "  make dev-worker       Start worker with Air hot reload"
+	@echo "  make dev-face         Start face inference service with Air hot reload"
 	@echo ""
 	@echo "Build:"
 	@echo "  make build            Build API and worker binaries"
@@ -71,6 +72,7 @@ swagger:
 build:
 	go build -o bin/api ./cmd/api
 	go build -o bin/worker ./cmd/worker
+	go build -o bin/face ./cmd/face
 
 # Tests
 test:
@@ -90,8 +92,11 @@ dev-api:
 dev-worker:
 	air -c .air.worker.toml
 
+dev-face:
+	air -c .air.face.toml
+
 dev:
-	$(MAKE) -j2 dev-api dev-worker
+	$(MAKE) -j3 dev-api dev-worker dev-face
 
 # Docker (development)
 docker-up:

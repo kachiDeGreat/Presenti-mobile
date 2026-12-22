@@ -30,6 +30,7 @@ func setRequiredEnv(t *testing.T) {
 	t.Setenv("APP_ENV", "development")
 	t.Setenv("JWT_SECRET", testJWT)
 	t.Setenv("OTP_SECRET", testOTP)
+	t.Setenv("FACE_ENCRYPTION_KEY", "00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff")
 	t.Setenv("DATABASE_URL", "postgres://presenti:presenti@localhost:5432/presenti")
 	t.Setenv("REDIS_URL", "redis://localhost:6379/0")
 

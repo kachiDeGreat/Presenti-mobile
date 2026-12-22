@@ -2,8 +2,10 @@ package tasks
 
 const (
 	QueueEmails = "emails"
+	QueueFace   = "face"
 
-	TypeSendEmail = "email:send"
+	TypeSendEmail   = "email:send"
+	TypeFaceAnalyze = "face:analyze"
 )
 
 type EmailPayload struct {
@@ -13,4 +15,8 @@ type EmailPayload struct {
 	IsHTML         bool   `json:"is_html"`
 	EmailType      string `json:"email_type,omitempty"`
 	VerificationID string `json:"verification_id,omitempty"`
+}
+
+type FaceAnalyzePayload struct {
+	VerificationID string `json:"verification_id"`
 }

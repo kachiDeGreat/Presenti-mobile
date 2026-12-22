@@ -108,16 +108,18 @@ func (r *OrganizationRepository) GetByCode(
 }
 
 type OrganizationSettingsUpdate struct {
-	Name           string
-	Branch         string
-	Code           string
-	Country        string
-	Region         *string
-	City           *string
-	Timezone       string
-	Phone          string
-	PolicySettings []byte
-	ScheduleMode   string
+	Name                         string
+	Branch                       string
+	Code                         string
+	Country                      string
+	Region                       *string
+	City                         *string
+	Timezone                     string
+	Phone                        string
+	PolicySettings               []byte
+	ScheduleMode                 string
+	FaceVerificationRequired     bool
+	AllowDeviceBiometricFallback bool
 }
 
 // UpdateSettings replaces the editable organization settings in one statement
@@ -133,17 +135,19 @@ func (r *OrganizationRepository) UpdateSettings(
 	}
 
 	row, err := r.queries.UpdateOrganizationSettings(ctx, sqlc.UpdateOrganizationSettingsParams{
-		ID:             parsed,
-		Name:           update.Name,
-		Branch:         update.Branch,
-		Code:           update.Code,
-		Country:        update.Country,
-		Region:         update.Region,
-		City:           update.City,
-		Timezone:       update.Timezone,
-		AdminPhone:     update.Phone,
-		PolicySettings: update.PolicySettings,
-		ScheduleMode:   update.ScheduleMode,
+		ID:                           parsed,
+		Name:                         update.Name,
+		Branch:                       update.Branch,
+		Code:                         update.Code,
+		Country:                      update.Country,
+		Region:                       update.Region,
+		City:                         update.City,
+		Timezone:                     update.Timezone,
+		AdminPhone:                   update.Phone,
+		PolicySettings:               update.PolicySettings,
+		ScheduleMode:                 update.ScheduleMode,
+		FaceVerificationRequired:     update.FaceVerificationRequired,
+		AllowDeviceBiometricFallback: update.AllowDeviceBiometricFallback,
 	})
 	if err != nil {
 		return nil, err
@@ -264,28 +268,30 @@ func (r *OrganizationRepository) HasDepartment(
 
 func mapOrganization(row sqlc.Organization) *models.Organization {
 	return &models.Organization{
-		ID:               uuidFromPG(row.ID),
-		Code:             row.Code,
-		Name:             row.Name,
-		Branch:           row.Branch,
-		Country:          row.Country,
-		Region:           row.Region,
-		City:             row.City,
-		Timezone:         row.Timezone,
-		AdminName:        row.AdminName,
-		AdminEmail:       row.AdminEmail,
-		AdminPhone:       row.AdminPhone,
-		VerificationMode: row.VerificationMode,
-		SSIDHint:         row.SsidHint,
-		TargetBSSID:      row.TargetBssid,
-		Latitude:         row.Latitude,
-		Longitude:        row.Longitude,
-		RadiusMeters:     row.RadiusMeters,
-		IsCalibrated:     row.IsCalibrated,
-		PolicySettings:   row.PolicySettings,
-		ScheduleMode:     row.ScheduleMode,
-		CreatedAt:        row.CreatedAt.Time,
-		UpdatedAt:        row.UpdatedAt.Time,
+		ID:                           uuidFromPG(row.ID),
+		Code:                         row.Code,
+		Name:                         row.Name,
+		Branch:                       row.Branch,
+		Country:                      row.Country,
+		Region:                       row.Region,
+		City:                         row.City,
+		Timezone:                     row.Timezone,
+		AdminName:                    row.AdminName,
+		AdminEmail:                   row.AdminEmail,
+		AdminPhone:                   row.AdminPhone,
+		VerificationMode:             row.VerificationMode,
+		SSIDHint:                     row.SsidHint,
+		TargetBSSID:                  row.TargetBssid,
+		Latitude:                     row.Latitude,
+		Longitude:                    row.Longitude,
+		RadiusMeters:                 row.RadiusMeters,
+		IsCalibrated:                 row.IsCalibrated,
+		PolicySettings:               row.PolicySettings,
+		ScheduleMode:                 row.ScheduleMode,
+		FaceVerificationRequired:     row.FaceVerificationRequired,
+		AllowDeviceBiometricFallback: row.AllowDeviceBiometricFallback,
+		CreatedAt:                    row.CreatedAt.Time,
+		UpdatedAt:                    row.UpdatedAt.Time,
 	}
 }
 

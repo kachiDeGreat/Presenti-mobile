@@ -26,8 +26,19 @@ func userID(c *gin.Context) string {
 // writeServiceError maps a service error onto an HTTP response.
 func writeServiceError(c *gin.Context, err error) {
 	var windowErr *services.WindowError
+	var faceRejected *services.FaceRejectedError
 
 	switch {
+	case errors.As(err, &faceRejected):
+		message := faceRejected.Message
+		if message == "" {
+			message = "Face verification failed"
+		}
+		c.JSON(http.StatusUnprocessableEntity, gin.H{
+			"error":  message,
+			"reason": faceRejected.Reason,
+		})
+
 	case errors.As(err, &windowErr):
 		c.JSON(http.StatusUnprocessableEntity, gin.H{
 			"error": windowErr.Error(),
@@ -69,8 +80,29 @@ func writeServiceError(c *gin.Context, err error) {
 		errors.Is(err, services.ErrFacePhotoTooLarge),
 		errors.Is(err, services.ErrInvalidMemberName),
 		errors.Is(err, services.ErrUnknownShift),
-		errors.Is(err, services.ErrShiftAssignmentNotAllowed):
+		errors.Is(err, services.ErrShiftAssignmentNotAllowed),
+		errors.Is(err, services.ErrFaceInvalidEvidence),
+		errors.Is(err, services.ErrFaceChallengeInvalid),
+		errors.Is(err, services.ErrFaceChallengeExpired),
+		errors.Is(err, services.ErrFaceInvalidPurpose):
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+
+	case errors.Is(err, services.ErrFaceEvidenceTooLarge):
+		c.JSON(http.StatusRequestEntityTooLarge, gin.H{"error": err.Error()})
+
+	case errors.Is(err, services.ErrFaceChallengeConsumed):
+		c.JSON(http.StatusConflict, gin.H{"error": err.Error()})
+
+	case errors.Is(err, services.ErrFaceJobNotFound):
+		c.JSON(http.StatusNotFound, gin.H{"error": err.Error()})
+
+	case errors.Is(err, services.ErrFaceNotEnrolled),
+		errors.Is(err, services.ErrFaceVerificationInvalid),
+		errors.Is(err, services.ErrFaceVerificationRequired):
+		c.JSON(http.StatusUnprocessableEntity, gin.H{"error": err.Error()})
+
+	case errors.Is(err, services.ErrFaceInferenceFailed):
+		c.JSON(http.StatusServiceUnavailable, gin.H{"error": err.Error()})
 
 	default:
 		slog.Error("request failed", "error", err)

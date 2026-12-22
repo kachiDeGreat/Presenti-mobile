@@ -102,6 +102,9 @@ func run() error {
 	)
 	userService := services.NewUserService(authRepo, memberRepo, orgRepo)
 	presenceService := services.NewPresenceService()
+	faceRepo := repo.NewFaceRepository(pool)
+	faceAnalyzer := services.NewHTTPFaceAnalyzer(cfg.FaceServiceURL, cfg.FaceInternalToken)
+	faceService := services.NewFaceService(faceRepo, faceAnalyzer, cfg, taskService)
 	orgService := services.NewOrganizationService(orgRepo, memberRepo)
 	memberService := services.NewMemberService(memberRepo, orgRepo)
 	attendanceService := services.NewAttendanceService(
@@ -109,6 +112,7 @@ func run() error {
 		memberRepo,
 		orgRepo,
 		presenceService,
+		faceService,
 	)
 
 	authHandler := authHandlers.NewAuthHandler(authService)
@@ -116,6 +120,7 @@ func run() error {
 	orgHandler := handlers.NewOrganizationHandler(orgService, userService)
 	memberHandler := handlers.NewMemberHandler(memberService, userService)
 	attendanceHandler := handlers.NewAttendanceHandler(attendanceService)
+	faceHandler := handlers.NewFaceHandler(faceService)
 	healthHandler := handlers.NewHealthHandler(pool, redisClient)
 
 	router := gin.New()
@@ -126,7 +131,7 @@ func run() error {
 	router.Use(
 		middleware.SecurityHeaders(cfg.IsProduction()),
 		middleware.CORS(cfg.CORSAllowedOrigins),
-		middleware.BodyLimit(cfg.MaxBodyBytes),
+		middleware.BodyLimitExcept(cfg.MaxBodyBytes, "/api/v1/face/"),
 		middleware.RateLimit(limiter, redis_rate.PerMinute(rateLimits.GlobalPerMinute)),
 	)
 
@@ -197,6 +202,29 @@ func run() error {
 		authenticated.POST("/auth/google", authHandler.GoogleLogin)
 
 		authenticated.GET("/users/me", userHandler.GetMe)
+
+		face := authenticated.Group("/face")
+		face.Use(middleware.BodyLimit(cfg.FaceMaxUploadBytes + 64*1024))
+		{
+			face.POST(
+				"/challenge",
+				middleware.RateLimitWithPrefix(limiter, redis_rate.PerMinute(cfg.FaceChallengePerMinute), "face-challenge"),
+				faceHandler.CreateChallenge,
+			)
+			face.POST(
+				"/enroll",
+				middleware.RateLimitWithPrefix(limiter, redis_rate.PerHour(cfg.FaceEnrollPerHour), "face-enroll"),
+				faceHandler.Enroll,
+			)
+			face.POST(
+				"/verify",
+				middleware.RateLimitWithPrefix(limiter, redis_rate.PerMinute(cfg.FaceVerifyPerMinute), "face-verify"),
+				faceHandler.Verify,
+			)
+			face.GET("/jobs/:id", faceHandler.JobStatus)
+			face.GET("/status", faceHandler.Status)
+			face.DELETE("/enrollment", faceHandler.DeleteEnrollment)
+		}
 
 		authenticated.POST(
 			"/memberships/join",

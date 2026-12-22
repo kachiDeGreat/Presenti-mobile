@@ -177,7 +177,12 @@ definitions:
         maximum: 1
         minimum: 0
         type: number
+      face_verification_id:
+        type: string
       face_verified:
+        description: |-
+          Deprecated client claims: kept for legacy orgs that disable face
+          verification; never authoritative when face verification is required.
         type: boolean
       latitude:
         maximum: 90
@@ -278,6 +283,14 @@ definitions:
     required:
     - face_photo_url
     type: object
+  handlers.FaceChallengeRequest:
+    properties:
+      purpose:
+        enum:
+        - verify
+        - enroll
+        type: string
+    type: object
   handlers.GeoInput:
     properties:
       latitude:
@@ -361,6 +374,8 @@ definitions:
     type: object
   handlers.UpdateOrganizationRequest:
     properties:
+      allow_device_biometric_fallback:
+        type: boolean
       branch:
         maxLength: 120
         type: string
@@ -375,6 +390,8 @@ definitions:
         maxLength: 56
         minLength: 2
         type: string
+      face_verification_required:
+        type: boolean
       name:
         maxLength: 120
         minLength: 2
@@ -412,6 +429,8 @@ definitions:
         type: number
       faceConfidence:
         type: number
+      faceVerificationId:
+        type: string
       faceVerified:
         type: boolean
       id:
@@ -530,6 +549,8 @@ definitions:
         type: string
       adminPhone:
         type: string
+      allowDeviceBiometricFallback:
+        type: boolean
       beaconConfig:
         $ref: '#/definitions/models.BeaconConfig'
       branchName:
@@ -548,6 +569,8 @@ definitions:
         items:
           type: string
         type: array
+      faceVerificationRequired:
+        type: boolean
       geoFallback:
         $ref: '#/definitions/models.GeoFallback'
       id:
@@ -884,6 +907,217 @@ paths:
       summary: Sign in with Google
       tags:
       - Authentication
+  /face/challenge:
+    post:
+      consumes:
+      - application/json
+      description: Issues a short-lived (5 minute), single-use, user-bound ordered
+        action challenge. purpose=verify (default) returns 2 actions for clock-in
+        verification; purpose=enroll returns all 4 actions for face enrollment. look_straight
+        is the implicit alignment precondition, never issued.
+      parameters:
+      - description: 'Challenge purpose: verify (default) or enroll'
+        in: body
+        name: request
+        schema:
+          $ref: '#/definitions/handlers.FaceChallengeRequest'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: 'Challenge: challenge_id, ordered actions (2 for verify, 4
+            for enroll), expires_in seconds'
+          schema:
+            additionalProperties: true
+            type: object
+        "400":
+          description: Invalid request or purpose
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "401":
+          description: Unauthorized
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      security:
+      - BearerAuth: []
+      summary: Create a face challenge
+      tags:
+      - Face
+  /face/enroll:
+    post:
+      consumes:
+      - multipart/form-data
+      description: Consumes a purpose=enroll challenge (4 ordered actions) and a video
+        showing straight -> each prompted action, stores the evidence and enqueues
+        asynchronous analysis. Poll GET /face/jobs/{id} for the outcome (status verified
+        + enrolled=true, or rejected with reason).
+      parameters:
+      - description: Enroll challenge ID from POST /face/challenge with purpose=enroll
+        in: formData
+        name: challenge_id
+        required: true
+        type: string
+      - description: Video (max 10s) of the straight preamble followed by the 4 prompted
+          actions
+        in: formData
+        name: video
+        required: true
+        type: file
+      produces:
+      - application/json
+      responses:
+        "202":
+          description: 'Job accepted: job_id, status=pending'
+          schema:
+            additionalProperties: true
+            type: object
+        "400":
+          description: Invalid evidence or challenge
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "409":
+          description: Challenge already used
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "413":
+          description: Evidence too large
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "503":
+          description: Face service unavailable
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      security:
+      - BearerAuth: []
+      summary: Start a face enrollment job
+      tags:
+      - Face
+  /face/enrollment:
+    delete:
+      description: Removes the authenticated account's biometric template and cached
+        enrollment flag.
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: Deleted
+          schema:
+            additionalProperties: true
+            type: object
+      security:
+      - BearerAuth: []
+      summary: Delete face enrollment
+      tags:
+      - Face
+  /face/jobs/{id}:
+    get:
+      description: Polls an enroll/verify job. status=verified carries verification_id
+        (verify, for clock-in) or enrolled=true (enroll); status=rejected has a reason;
+        status=failed means inference failed after retries.
+      parameters:
+      - description: Job ID returned by /face/enroll or /face/verify
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: Job status
+          schema:
+            additionalProperties: true
+            type: object
+        "401":
+          description: Unauthorized
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "404":
+          description: Job not found
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      security:
+      - BearerAuth: []
+      summary: Face job status
+      tags:
+      - Face
+  /face/status:
+    get:
+      description: Reports whether the authenticated account has an enrolled face
+        template.
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: Status
+          schema:
+            additionalProperties: true
+            type: object
+      security:
+      - BearerAuth: []
+      summary: Face enrollment status
+      tags:
+      - Face
+  /face/verify:
+    post:
+      consumes:
+      - multipart/form-data
+      description: 'Consumes a purpose=verify challenge and uploaded video, stores
+        the evidence and enqueues asynchronous analysis. Poll GET /face/jobs/{id}:
+        when status=verified the response carries a short-lived single-use verification_id
+        for attendance clock-in.'
+      parameters:
+      - description: Verify challenge ID from POST /face/challenge with purpose=verify
+        in: formData
+        name: challenge_id
+        required: true
+        type: string
+      - description: Video showing the straight preamble then the 2 prompted actions
+        in: formData
+        name: video
+        required: true
+        type: file
+      produces:
+      - application/json
+      responses:
+        "202":
+          description: 'Job accepted: job_id, status=pending'
+          schema:
+            additionalProperties: true
+            type: object
+        "400":
+          description: Invalid request or challenge
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "409":
+          description: Challenge already used
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      security:
+      - BearerAuth: []
+      summary: Start a face verification job
+      tags:
+      - Face
   /forgot-password:
     post:
       consumes:

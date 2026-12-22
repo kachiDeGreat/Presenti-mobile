@@ -295,15 +295,17 @@ func (s *OrganizationService) UpdateAnchors(
 }
 
 type UpdateOrganizationSettingsInput struct {
-	Name     string
-	Branch   string
-	Code     string
-	Country  string
-	Region   *string
-	City     *string
-	Timezone string
-	Phone    string
-	Schedule models.Schedule
+	Name                         string
+	Branch                       string
+	Code                         string
+	Country                      string
+	Region                       *string
+	City                         *string
+	Timezone                     string
+	Phone                        string
+	Schedule                     models.Schedule
+	FaceVerificationRequired     *bool
+	AllowDeviceBiometricFallback *bool
 }
 
 // UpdateSettings replaces the organization's identity, location and arrival
@@ -347,13 +349,13 @@ func (s *OrganizationService) UpdateSettings(
 		return nil, err
 	}
 
+	current, err := s.orgRepo.GetByID(ctx, organizationID)
+	if err != nil {
+		return nil, err
+	}
+
 	code := normalizeOrganizationCode(input.Code)
 	if code == "" {
-		current, err := s.orgRepo.GetByID(ctx, organizationID)
-		if err != nil {
-			return nil, err
-		}
-
 		code = current.Code
 	}
 
@@ -361,17 +363,29 @@ func (s *OrganizationService) UpdateSettings(
 		return nil, ErrInvalidOrganizationCode
 	}
 
+	faceRequired := current.FaceVerificationRequired
+	if input.FaceVerificationRequired != nil {
+		faceRequired = *input.FaceVerificationRequired
+	}
+
+	deviceFallback := current.AllowDeviceBiometricFallback
+	if input.AllowDeviceBiometricFallback != nil {
+		deviceFallback = *input.AllowDeviceBiometricFallback
+	}
+
 	updated, err := s.orgRepo.UpdateSettings(ctx, organizationID, repo.OrganizationSettingsUpdate{
-		Name:           strings.TrimSpace(input.Name),
-		Branch:         strings.TrimSpace(input.Branch),
-		Code:           code,
-		Country:        country,
-		Region:         input.Region,
-		City:           input.City,
-		Timezone:       timezone,
-		Phone:          strings.TrimSpace(input.Phone),
-		PolicySettings: policy,
-		ScheduleMode:   schedule.Mode,
+		Name:                         strings.TrimSpace(input.Name),
+		Branch:                       strings.TrimSpace(input.Branch),
+		Code:                         code,
+		Country:                      country,
+		Region:                       input.Region,
+		City:                         input.City,
+		Timezone:                     timezone,
+		Phone:                        strings.TrimSpace(input.Phone),
+		PolicySettings:               policy,
+		ScheduleMode:                 schedule.Mode,
+		FaceVerificationRequired:     faceRequired,
+		AllowDeviceBiometricFallback: deviceFallback,
 	})
 	if err != nil {
 		var pgErr *pgconn.PgError

@@ -11,6 +11,7 @@ import (
 	"presenti/internal/config"
 	"presenti/internal/db"
 	"presenti/internal/repo"
+	"presenti/internal/services"
 	"presenti/internal/services/mail"
 	"presenti/internal/tasks"
 
@@ -46,10 +47,16 @@ func main() {
 	}
 
 	authRepo := repo.NewAuthRepository(pool)
+	faceRepo := repo.NewFaceRepository(pool)
+
+	faceAnalyzer := services.NewHTTPFaceAnalyzer(cfg.FaceServiceURL, cfg.FaceInternalToken)
+	faceService := services.NewFaceService(faceRepo, faceAnalyzer, cfg, nil)
 
 	mux := asynq.NewServeMux()
 	emailHandler := tasks.NewEmailHandler(authRepo, mailService)
 	mux.HandleFunc(tasks.TypeSendEmail, emailHandler.HandleSendEmail)
+	faceHandler := tasks.NewFaceHandler(faceService)
+	mux.HandleFunc(tasks.TypeFaceAnalyze, faceHandler.HandleAnalyze)
 
 	redisOpt, err := asynq.ParseRedisURI(cfg.RedisUrl)
 	if err != nil {
@@ -62,6 +69,7 @@ func main() {
 		asynq.Config{
 			Queues: map[string]int{
 				tasks.QueueEmails: 1,
+				tasks.QueueFace:   1,
 				"default":         1,
 			},
 		},
@@ -74,7 +82,7 @@ func main() {
 	)
 	defer stop()
 
-	go runCleanup(ctx, authRepo)
+	go runCleanup(ctx, authRepo, faceRepo)
 
 	serverErr := make(chan error, 1)
 
@@ -97,7 +105,7 @@ func main() {
 	slog.Info("Worker stopped")
 }
 
-func runCleanup(ctx context.Context, authRepo *repo.AuthRepository) {
+func runCleanup(ctx context.Context, authRepo *repo.AuthRepository, faceRepo *repo.FaceRepository) {
 	run := func() {
 		cleanupCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
 		defer cancel()
@@ -108,7 +116,15 @@ func runCleanup(ctx context.Context, authRepo *repo.AuthRepository) {
 			return
 		}
 
-		slog.Info("auth cleanup complete", "deleted", counts)
+		staleEvidence, err := faceRepo.CleanupStaleEvidence(
+			cleanupCtx,
+			time.Now().UTC().Add(-1*time.Hour),
+		)
+		if err != nil {
+			slog.Error("face evidence cleanup failed", "error", err)
+		}
+
+		slog.Info("auth cleanup complete", "deleted", counts, "stale_face_evidence", staleEvidence)
 	}
 
 	run()

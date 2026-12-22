@@ -5,3 +5,4 @@ tmp
 bin
 *.md
 .DS_Store
+models

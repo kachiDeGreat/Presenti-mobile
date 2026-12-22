@@ -22,6 +22,30 @@ func BodyLimit(maxBytes int64) gin.HandlerFunc {
 	}
 }
 
+// BodyLimitExcept applies a default body limit everywhere except the given
+// path prefixes, which are expected to install their own (larger) limit.
+func BodyLimitExcept(maxBytes int64, skipPrefixes ...string) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		skip := false
+		for _, prefix := range skipPrefixes {
+			if prefix != "" && strings.HasPrefix(c.Request.URL.Path, prefix) {
+				skip = true
+				break
+			}
+		}
+
+		if !skip && maxBytes > 0 && c.Request.Body != nil {
+			c.Request.Body = http.MaxBytesReader(
+				c.Writer,
+				c.Request.Body,
+				maxBytes,
+			)
+		}
+
+		c.Next()
+	}
+}
+
 // CORS applies an explicit origin allowlist. Tokens travel in the
 // Authorization header, so credentials/cookies are intentionally not enabled.
 func CORS(allowedOrigins []string) gin.HandlerFunc {

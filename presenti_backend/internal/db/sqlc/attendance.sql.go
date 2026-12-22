@@ -47,13 +47,14 @@ INSERT INTO attendance (
     biometric_verified,
     face_verified,
     face_confidence,
-    client_punch_id
+    client_punch_id,
+    face_verification_id
 )
 VALUES (
     $1, $2, $3, $4, $5, $6, $7, $8,
-    $9, $10, $11, $12, $13, $14, $15, $16
+    $9, $10, $11, $12, $13, $14, $15, $16, $17
 )
-RETURNING id, organization_id, membership_id, user_id, service_date, punched_at, signed_out_at, attendance_status, verification_method, bssid_detected, latitude, longitude, distance_meters, device_id, biometric_verified, face_verified, face_confidence, client_punch_id, created_at
+RETURNING id, organization_id, membership_id, user_id, service_date, punched_at, signed_out_at, attendance_status, verification_method, bssid_detected, latitude, longitude, distance_meters, device_id, biometric_verified, face_verified, face_confidence, client_punch_id, created_at, face_verification_id
 `
 
 type CreateAttendanceParams struct {
@@ -73,6 +74,7 @@ type CreateAttendanceParams struct {
 	FaceVerified       bool               `json:"face_verified"`
 	FaceConfidence     *float64           `json:"face_confidence"`
 	ClientPunchID      string             `json:"client_punch_id"`
+	FaceVerificationID pgtype.UUID        `json:"face_verification_id"`
 }
 
 func (q *Queries) CreateAttendance(ctx context.Context, arg CreateAttendanceParams) (Attendance, error) {
@@ -93,6 +95,7 @@ func (q *Queries) CreateAttendance(ctx context.Context, arg CreateAttendancePara
 		arg.FaceVerified,
 		arg.FaceConfidence,
 		arg.ClientPunchID,
+		arg.FaceVerificationID,
 	)
 	var i Attendance
 	err := row.Scan(
@@ -115,6 +118,7 @@ func (q *Queries) CreateAttendance(ctx context.Context, arg CreateAttendancePara
 		&i.FaceConfidence,
 		&i.ClientPunchID,
 		&i.CreatedAt,
+		&i.FaceVerificationID,
 	)
 	return i, err
 }
@@ -174,7 +178,7 @@ func (q *Queries) CreateNotification(ctx context.Context, arg CreateNotification
 }
 
 const getAttendanceByClientPunch = `-- name: GetAttendanceByClientPunch :one
-SELECT id, organization_id, membership_id, user_id, service_date, punched_at, signed_out_at, attendance_status, verification_method, bssid_detected, latitude, longitude, distance_meters, device_id, biometric_verified, face_verified, face_confidence, client_punch_id, created_at
+SELECT id, organization_id, membership_id, user_id, service_date, punched_at, signed_out_at, attendance_status, verification_method, bssid_detected, latitude, longitude, distance_meters, device_id, biometric_verified, face_verified, face_confidence, client_punch_id, created_at, face_verification_id
 FROM attendance
 WHERE client_punch_id = $1
 `
@@ -202,12 +206,13 @@ func (q *Queries) GetAttendanceByClientPunch(ctx context.Context, clientPunchID 
 		&i.FaceConfidence,
 		&i.ClientPunchID,
 		&i.CreatedAt,
+		&i.FaceVerificationID,
 	)
 	return i, err
 }
 
 const getAttendanceByID = `-- name: GetAttendanceByID :one
-SELECT id, organization_id, membership_id, user_id, service_date, punched_at, signed_out_at, attendance_status, verification_method, bssid_detected, latitude, longitude, distance_meters, device_id, biometric_verified, face_verified, face_confidence, client_punch_id, created_at
+SELECT id, organization_id, membership_id, user_id, service_date, punched_at, signed_out_at, attendance_status, verification_method, bssid_detected, latitude, longitude, distance_meters, device_id, biometric_verified, face_verified, face_confidence, client_punch_id, created_at, face_verification_id
 FROM attendance
 WHERE id = $1
 `
@@ -235,12 +240,13 @@ func (q *Queries) GetAttendanceByID(ctx context.Context, id pgtype.UUID) (Attend
 		&i.FaceConfidence,
 		&i.ClientPunchID,
 		&i.CreatedAt,
+		&i.FaceVerificationID,
 	)
 	return i, err
 }
 
 const getAttendanceForMembershipDate = `-- name: GetAttendanceForMembershipDate :one
-SELECT id, organization_id, membership_id, user_id, service_date, punched_at, signed_out_at, attendance_status, verification_method, bssid_detected, latitude, longitude, distance_meters, device_id, biometric_verified, face_verified, face_confidence, client_punch_id, created_at
+SELECT id, organization_id, membership_id, user_id, service_date, punched_at, signed_out_at, attendance_status, verification_method, bssid_detected, latitude, longitude, distance_meters, device_id, biometric_verified, face_verified, face_confidence, client_punch_id, created_at, face_verification_id
 FROM attendance
 WHERE membership_id = $1
   AND service_date = $2
@@ -274,12 +280,13 @@ func (q *Queries) GetAttendanceForMembershipDate(ctx context.Context, arg GetAtt
 		&i.FaceConfidence,
 		&i.ClientPunchID,
 		&i.CreatedAt,
+		&i.FaceVerificationID,
 	)
 	return i, err
 }
 
 const listAttendanceByMembership = `-- name: ListAttendanceByMembership :many
-SELECT id, organization_id, membership_id, user_id, service_date, punched_at, signed_out_at, attendance_status, verification_method, bssid_detected, latitude, longitude, distance_meters, device_id, biometric_verified, face_verified, face_confidence, client_punch_id, created_at
+SELECT id, organization_id, membership_id, user_id, service_date, punched_at, signed_out_at, attendance_status, verification_method, bssid_detected, latitude, longitude, distance_meters, device_id, biometric_verified, face_verified, face_confidence, client_punch_id, created_at, face_verification_id
 FROM attendance
 WHERE membership_id = $1
 ORDER BY service_date DESC
@@ -314,6 +321,7 @@ func (q *Queries) ListAttendanceByMembership(ctx context.Context, membershipID p
 			&i.FaceConfidence,
 			&i.ClientPunchID,
 			&i.CreatedAt,
+			&i.FaceVerificationID,
 		); err != nil {
 			return nil, err
 		}
@@ -326,7 +334,7 @@ func (q *Queries) ListAttendanceByMembership(ctx context.Context, membershipID p
 }
 
 const listAttendanceByOrgDate = `-- name: ListAttendanceByOrgDate :many
-SELECT id, organization_id, membership_id, user_id, service_date, punched_at, signed_out_at, attendance_status, verification_method, bssid_detected, latitude, longitude, distance_meters, device_id, biometric_verified, face_verified, face_confidence, client_punch_id, created_at
+SELECT id, organization_id, membership_id, user_id, service_date, punched_at, signed_out_at, attendance_status, verification_method, bssid_detected, latitude, longitude, distance_meters, device_id, biometric_verified, face_verified, face_confidence, client_punch_id, created_at, face_verification_id
 FROM attendance
 WHERE organization_id = $1
   AND service_date = $2
@@ -367,6 +375,7 @@ func (q *Queries) ListAttendanceByOrgDate(ctx context.Context, arg ListAttendanc
 			&i.FaceConfidence,
 			&i.ClientPunchID,
 			&i.CreatedAt,
+			&i.FaceVerificationID,
 		); err != nil {
 			return nil, err
 		}
@@ -379,7 +388,7 @@ func (q *Queries) ListAttendanceByOrgDate(ctx context.Context, arg ListAttendanc
 }
 
 const listAttendanceByOrgRange = `-- name: ListAttendanceByOrgRange :many
-SELECT id, organization_id, membership_id, user_id, service_date, punched_at, signed_out_at, attendance_status, verification_method, bssid_detected, latitude, longitude, distance_meters, device_id, biometric_verified, face_verified, face_confidence, client_punch_id, created_at
+SELECT id, organization_id, membership_id, user_id, service_date, punched_at, signed_out_at, attendance_status, verification_method, bssid_detected, latitude, longitude, distance_meters, device_id, biometric_verified, face_verified, face_confidence, client_punch_id, created_at, face_verification_id
 FROM attendance
 WHERE organization_id = $1
   AND service_date BETWEEN $2 AND $3
@@ -421,6 +430,7 @@ func (q *Queries) ListAttendanceByOrgRange(ctx context.Context, arg ListAttendan
 			&i.FaceConfidence,
 			&i.ClientPunchID,
 			&i.CreatedAt,
+			&i.FaceVerificationID,
 		); err != nil {
 			return nil, err
 		}
@@ -514,7 +524,7 @@ UPDATE attendance
 SET signed_out_at = $1
 WHERE id = $2
   AND signed_out_at IS NULL
-RETURNING id, organization_id, membership_id, user_id, service_date, punched_at, signed_out_at, attendance_status, verification_method, bssid_detected, latitude, longitude, distance_meters, device_id, biometric_verified, face_verified, face_confidence, client_punch_id, created_at
+RETURNING id, organization_id, membership_id, user_id, service_date, punched_at, signed_out_at, attendance_status, verification_method, bssid_detected, latitude, longitude, distance_meters, device_id, biometric_verified, face_verified, face_confidence, client_punch_id, created_at, face_verification_id
 `
 
 type SignOutAttendanceParams struct {
@@ -545,6 +555,7 @@ func (q *Queries) SignOutAttendance(ctx context.Context, arg SignOutAttendancePa
 		&i.FaceConfidence,
 		&i.ClientPunchID,
 		&i.CreatedAt,
+		&i.FaceVerificationID,
 	)
 	return i, err
 }

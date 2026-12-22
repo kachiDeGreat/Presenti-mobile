@@ -98,7 +98,13 @@ services:
     init: true
     command: ["air", "-c", ".air.api.toml"]
     working_dir: /app
-    environment: *backend-env
+    environment:
+      <<: *backend-env
+      FACE_SERVICE_URL: "http://face:8082"
+      FACE_INTERNAL_TOKEN: "${FACE_INTERNAL_TOKEN:-}"
+      FACE_ENCRYPTION_KEY: "${FACE_ENCRYPTION_KEY:-}"
+      FACE_CHALLENGE_TTL_SECONDS: "${FACE_CHALLENGE_TTL_SECONDS:-300}"
+      FACE_VERIFICATION_TTL_SECONDS: "${FACE_VERIFICATION_TTL_SECONDS:-120}"
     ports:
       - "8000:8000"
     volumes:
@@ -115,11 +121,50 @@ services:
         condition: service_healthy
       mailpit:
         condition: service_started
+      face:
+        condition: service_healthy
     healthcheck:
       test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8000/readyz >/dev/null || exit 1"]
       interval: 10s
       timeout: 3s
       retries: 12
+      start_period: 30s
+
+  # Internal face inference service (separate process/container). The public
+  # API validates auth/challenges/encryption and calls POST /v1/analyze here.
+  # Runs the ONNX engine (YuNet + SFace + MiniFAS); models are read from
+  # ./models (download with scripts/download_face_models.sh).
+  face:
+    image: presenti-face-dev
+    build:
+      context: .
+      dockerfile: Dockerfile.face
+      target: dev
+    restart: unless-stopped
+    init: true
+    command: ["air", "-c", ".air.face.toml"]
+    working_dir: /app
+    environment:
+      APP_ENV: development
+      PORT_FACE: "8082"
+      FACE_ENGINE: "${FACE_ENGINE:-onnx}"
+      FACE_ONNXRUNTIME_LIB: "/opt/onnxruntime/lib/libonnxruntime.so"
+      FACE_MODEL_VERSION: "${FACE_MODEL_VERSION:-yunet-2026may+sface-2021dec+minifas-128-v1}"
+      FACE_FFMPEG_BIN: "ffmpeg"
+      FACE_INTERNAL_TOKEN: "${FACE_INTERNAL_TOKEN:-}"
+      FACE_MAX_UPLOAD_BYTES: "${FACE_MAX_UPLOAD_BYTES:-8388608}"
+    ports:
+      - "127.0.0.1:8082:8082"
+    volumes:
+      - .:/app
+      - face-tmp:/app/tmp
+      - go-mod-cache:/go/pkg/mod
+      - go-build-cache:/root/.cache/go-build
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8082/healthz >/dev/null || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
       start_period: 30s
 
   worker:
@@ -131,7 +176,15 @@ services:
     init: true
     command: ["air", "-c", ".air.worker.toml"]
     working_dir: /app
-    environment: *backend-env
+    environment:
+      <<: *backend-env
+      FACE_SERVICE_URL: "http://face:8082"
+      FACE_INTERNAL_TOKEN: "${FACE_INTERNAL_TOKEN:-}"
+      FACE_ENCRYPTION_KEY: "${FACE_ENCRYPTION_KEY:-}"
+      FACE_VERIFICATION_TTL_SECONDS: "${FACE_VERIFICATION_TTL_SECONDS:-120}"
+      FACE_MATCH_THRESHOLD: "${FACE_MATCH_THRESHOLD:-0.363}"
+      FACE_LIVENESS_THRESHOLD: "${FACE_LIVENESS_THRESHOLD:-0.75}"
+      FACE_MODEL_VERSION: "${FACE_MODEL_VERSION:-yunet-2026may+sface-2021dec+minifas-128-v1}"
     volumes:
       - .:/app
       - worker-tmp:/app/tmp
@@ -152,6 +205,7 @@ volumes:
   postgres-data:
   redis-data:
   api-tmp:
+  face-tmp:
   worker-tmp:
   go-mod-cache:
   go-build-cache:

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"strings"
 	"time"
+	"uuid"
 
 	"presenti/internal/models"
 	"presenti/internal/repo"
@@ -19,6 +20,7 @@ type AttendanceService struct {
 	memberRepo      *repo.MemberRepository
 	orgRepo         *repo.OrganizationRepository
 	presenceService *PresenceService
+	faceService     *FaceService
 }
 
 func NewAttendanceService(
@@ -26,27 +28,30 @@ func NewAttendanceService(
 	memberRepo *repo.MemberRepository,
 	orgRepo *repo.OrganizationRepository,
 	presenceService *PresenceService,
+	faceService *FaceService,
 ) *AttendanceService {
 	return &AttendanceService{
 		attendanceRepo:  attendanceRepo,
 		memberRepo:      memberRepo,
 		orgRepo:         orgRepo,
 		presenceService: presenceService,
+		faceService:     faceService,
 	}
 }
 
 // PunchInput is the evidence collected on the device at clock-in.
 type PunchInput struct {
-	OrganizationID    string
-	ClientPunchID     string
-	Latitude          *float64
-	Longitude         *float64
-	BSSID             string
-	DeviceID          string
-	PunchedAt         time.Time
-	BiometricVerified bool
-	FaceVerified      bool
-	FaceConfidence    *float64
+	OrganizationID     string
+	ClientPunchID      string
+	Latitude           *float64
+	Longitude          *float64
+	BSSID              string
+	DeviceID           string
+	PunchedAt          time.Time
+	BiometricVerified  bool
+	FaceVerified       bool
+	FaceConfidence     *float64
+	FaceVerificationID string
 }
 
 type SignOutInput struct {
@@ -114,6 +119,42 @@ func (s *AttendanceService) ClockIn(
 		return nil, err
 	}
 
+	// Server-authoritative face decision. Client-supplied face_verified claims
+	// are never trusted while face verification is required.
+	faceVerified := input.FaceVerified
+	faceConfidence := input.FaceConfidence
+	var faceVerificationID *uuid.UUID
+
+	if org.FaceVerificationRequired {
+		switch {
+		case input.FaceVerificationID != "":
+			proof, proofErr := s.faceService.ConsumeVerification(ctx, actorID, input.FaceVerificationID)
+			if proofErr != nil {
+				return nil, proofErr
+			}
+			faceVerified = true
+			faceConfidence = nil
+			id := proof.ID
+			faceVerificationID = &id
+		case org.AllowDeviceBiometricFallback && input.BiometricVerified:
+			// Explicit org-enabled fallback: recorded as device biometric, not
+			// as face verification.
+			faceVerified = false
+			faceConfidence = nil
+		default:
+			return nil, ErrFaceVerificationRequired
+		}
+	} else if input.FaceVerificationID != "" {
+		proof, proofErr := s.faceService.ConsumeVerification(ctx, actorID, input.FaceVerificationID)
+		if proofErr != nil {
+			return nil, proofErr
+		}
+		faceVerified = true
+		faceConfidence = nil
+		id := proof.ID
+		faceVerificationID = &id
+	}
+
 	serviceDate := serviceDateOf(punchedAt, loc)
 
 	clientPunchID := input.ClientPunchID
@@ -135,8 +176,9 @@ func (s *AttendanceService) ClockIn(
 		DistanceMeters:     presence.DistanceMeters,
 		DeviceID:           optionalString(input.DeviceID),
 		BiometricVerified:  input.BiometricVerified,
-		FaceVerified:       input.FaceVerified,
-		FaceConfidence:     input.FaceConfidence,
+		FaceVerified:       faceVerified,
+		FaceConfidence:     faceConfidence,
+		FaceVerificationID: faceVerificationID,
 		ClientPunchID:      clientPunchID,
 	}
 

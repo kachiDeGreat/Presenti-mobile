@@ -46,6 +46,25 @@ func (c *Client) SendEmail(
 	return taskInfo, err
 }
 
+func (c *Client) EnqueueFaceAnalyze(
+	ctx context.Context,
+	verificationID string,
+) (*asynq.TaskInfo, error) {
+	task, err := NewFaceAnalyzeTask(verificationID)
+	if err != nil {
+		return nil, err
+	}
+
+	return c.client.EnqueueContext(
+		ctx,
+		task,
+		asynq.Queue(QueueFace),
+		asynq.TaskID("face:"+verificationID),
+		asynq.MaxRetry(2),
+		asynq.Timeout(60*time.Second),
+	)
+}
+
 func (c *Client) Close() error {
 	return c.client.Close()
 }

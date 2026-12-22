@@ -263,15 +263,17 @@ func (h *OrganizationHandler) UpdateAnchors(c *gin.Context) {
 }
 
 type UpdateOrganizationRequest struct {
-	Name     string          `json:"name" binding:"required,min=2,max=120"`
-	Branch   string          `json:"branch" binding:"omitempty,max=120"`
-	Code     string          `json:"code" binding:"omitempty,min=4,max=20"`
-	Country  string          `json:"country" binding:"required,min=2,max=56"`
-	Region   *string         `json:"region" binding:"omitempty,max=120"`
-	City     *string         `json:"city" binding:"omitempty,max=120"`
-	Timezone string          `json:"timezone" binding:"required,max=64"`
-	Phone    string          `json:"phone" binding:"omitempty,max=30"`
-	Schedule models.Schedule `json:"schedule" binding:"required"`
+	Name                         string          `json:"name" binding:"required,min=2,max=120"`
+	Branch                       string          `json:"branch" binding:"omitempty,max=120"`
+	Code                         string          `json:"code" binding:"omitempty,min=4,max=20"`
+	Country                      string          `json:"country" binding:"required,min=2,max=56"`
+	Region                       *string         `json:"region" binding:"omitempty,max=120"`
+	City                         *string         `json:"city" binding:"omitempty,max=120"`
+	Timezone                     string          `json:"timezone" binding:"required,max=64"`
+	Phone                        string          `json:"phone" binding:"omitempty,max=30"`
+	Schedule                     models.Schedule `json:"schedule" binding:"required"`
+	FaceVerificationRequired     *bool           `json:"face_verification_required"`
+	AllowDeviceBiometricFallback *bool           `json:"allow_device_biometric_fallback"`
 }
 
 // UpdateOrganization godoc
@@ -302,15 +304,17 @@ func (h *OrganizationHandler) Update(c *gin.Context) {
 		c.Param("id"),
 		userID(c),
 		services.UpdateOrganizationSettingsInput{
-			Name:     req.Name,
-			Branch:   req.Branch,
-			Code:     req.Code,
-			Country:  req.Country,
-			Region:   req.Region,
-			City:     req.City,
-			Timezone: req.Timezone,
-			Phone:    req.Phone,
-			Schedule: req.Schedule,
+			Name:                         req.Name,
+			Branch:                       req.Branch,
+			Code:                         req.Code,
+			Country:                      req.Country,
+			Region:                       req.Region,
+			City:                         req.City,
+			Timezone:                     req.Timezone,
+			Phone:                        req.Phone,
+			Schedule:                     req.Schedule,
+			FaceVerificationRequired:     req.FaceVerificationRequired,
+			AllowDeviceBiometricFallback: req.AllowDeviceBiometricFallback,
 		},
 	)
 	if err != nil {

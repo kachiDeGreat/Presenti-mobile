@@ -31,7 +31,8 @@ CMD ["air", "-c", ".air.api.toml"]
 FROM base AS build
 
 RUN CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w" -o /out/api ./cmd/api \
- && CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w" -o /out/worker ./cmd/worker
+ && CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w" -o /out/worker ./cmd/worker \
+ && CGO_ENABLED=0 GOOS=linux go build -trimpath -ldflags="-s -w" -o /out/face ./cmd/face
 
 # ---------------------------------------------------------------------------
 # Runtime: small, non-root image for production.
@@ -48,9 +49,10 @@ WORKDIR /app
 
 COPY --from=build /out/api /usr/local/bin/api
 COPY --from=build /out/worker /usr/local/bin/worker
+COPY --from=build /out/face /usr/local/bin/face
 
 USER app
 
-EXPOSE 8000
+EXPOSE 8000 8082
 
 CMD ["api"]

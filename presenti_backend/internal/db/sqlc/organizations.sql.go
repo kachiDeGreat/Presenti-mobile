@@ -56,7 +56,7 @@ VALUES (
     $1, $2, $3, $4, $5, $6, $7, $8, $9, $10,
     $11, $12, $13, $14, $15, $16, $17, $18, $19
 )
-RETURNING id, code, name, branch, admin_name, admin_email, admin_phone, verification_mode, ssid_hint, target_bssid, latitude, longitude, radius_meters, is_calibrated, policy_settings, schedule_mode, created_at, updated_at, country, region, city, timezone
+RETURNING id, code, name, branch, admin_name, admin_email, admin_phone, verification_mode, ssid_hint, target_bssid, latitude, longitude, radius_meters, is_calibrated, policy_settings, schedule_mode, created_at, updated_at, country, region, city, timezone, face_verification_required, allow_device_biometric_fallback
 `
 
 type CreateOrganizationParams struct {
@@ -127,6 +127,8 @@ func (q *Queries) CreateOrganization(ctx context.Context, arg CreateOrganization
 		&i.Region,
 		&i.City,
 		&i.Timezone,
+		&i.FaceVerificationRequired,
+		&i.AllowDeviceBiometricFallback,
 	)
 	return i, err
 }
@@ -185,7 +187,7 @@ func (q *Queries) GetDepartmentByName(ctx context.Context, arg GetDepartmentByNa
 }
 
 const getOrganizationByCode = `-- name: GetOrganizationByCode :one
-SELECT id, code, name, branch, admin_name, admin_email, admin_phone, verification_mode, ssid_hint, target_bssid, latitude, longitude, radius_meters, is_calibrated, policy_settings, schedule_mode, created_at, updated_at, country, region, city, timezone
+SELECT id, code, name, branch, admin_name, admin_email, admin_phone, verification_mode, ssid_hint, target_bssid, latitude, longitude, radius_meters, is_calibrated, policy_settings, schedule_mode, created_at, updated_at, country, region, city, timezone, face_verification_required, allow_device_biometric_fallback
 FROM organizations
 WHERE lower(code) = lower($1)
 `
@@ -216,12 +218,14 @@ func (q *Queries) GetOrganizationByCode(ctx context.Context, code string) (Organ
 		&i.Region,
 		&i.City,
 		&i.Timezone,
+		&i.FaceVerificationRequired,
+		&i.AllowDeviceBiometricFallback,
 	)
 	return i, err
 }
 
 const getOrganizationByID = `-- name: GetOrganizationByID :one
-SELECT id, code, name, branch, admin_name, admin_email, admin_phone, verification_mode, ssid_hint, target_bssid, latitude, longitude, radius_meters, is_calibrated, policy_settings, schedule_mode, created_at, updated_at, country, region, city, timezone
+SELECT id, code, name, branch, admin_name, admin_email, admin_phone, verification_mode, ssid_hint, target_bssid, latitude, longitude, radius_meters, is_calibrated, policy_settings, schedule_mode, created_at, updated_at, country, region, city, timezone, face_verification_required, allow_device_biometric_fallback
 FROM organizations
 WHERE id = $1
 `
@@ -252,6 +256,8 @@ func (q *Queries) GetOrganizationByID(ctx context.Context, id pgtype.UUID) (Orga
 		&i.Region,
 		&i.City,
 		&i.Timezone,
+		&i.FaceVerificationRequired,
+		&i.AllowDeviceBiometricFallback,
 	)
 	return i, err
 }
@@ -300,7 +306,7 @@ SET
     is_calibrated = $7,
     updated_at = CURRENT_TIMESTAMP
 WHERE id = $8
-RETURNING id, code, name, branch, admin_name, admin_email, admin_phone, verification_mode, ssid_hint, target_bssid, latitude, longitude, radius_meters, is_calibrated, policy_settings, schedule_mode, created_at, updated_at, country, region, city, timezone
+RETURNING id, code, name, branch, admin_name, admin_email, admin_phone, verification_mode, ssid_hint, target_bssid, latitude, longitude, radius_meters, is_calibrated, policy_settings, schedule_mode, created_at, updated_at, country, region, city, timezone, face_verification_required, allow_device_biometric_fallback
 `
 
 type UpdateOrganizationAnchorsParams struct {
@@ -349,6 +355,8 @@ func (q *Queries) UpdateOrganizationAnchors(ctx context.Context, arg UpdateOrgan
 		&i.Region,
 		&i.City,
 		&i.Timezone,
+		&i.FaceVerificationRequired,
+		&i.AllowDeviceBiometricFallback,
 	)
 	return i, err
 }
@@ -366,23 +374,27 @@ SET
     admin_phone = $8,
     policy_settings = $9,
     schedule_mode = $10,
+    face_verification_required = $11,
+    allow_device_biometric_fallback = $12,
     updated_at = CURRENT_TIMESTAMP
-WHERE id = $11
-RETURNING id, code, name, branch, admin_name, admin_email, admin_phone, verification_mode, ssid_hint, target_bssid, latitude, longitude, radius_meters, is_calibrated, policy_settings, schedule_mode, created_at, updated_at, country, region, city, timezone
+WHERE id = $13
+RETURNING id, code, name, branch, admin_name, admin_email, admin_phone, verification_mode, ssid_hint, target_bssid, latitude, longitude, radius_meters, is_calibrated, policy_settings, schedule_mode, created_at, updated_at, country, region, city, timezone, face_verification_required, allow_device_biometric_fallback
 `
 
 type UpdateOrganizationSettingsParams struct {
-	Name           string      `json:"name"`
-	Branch         string      `json:"branch"`
-	Code           string      `json:"code"`
-	Country        string      `json:"country"`
-	Region         *string     `json:"region"`
-	City           *string     `json:"city"`
-	Timezone       string      `json:"timezone"`
-	AdminPhone     string      `json:"admin_phone"`
-	PolicySettings []byte      `json:"policy_settings"`
-	ScheduleMode   string      `json:"schedule_mode"`
-	ID             pgtype.UUID `json:"id"`
+	Name                         string      `json:"name"`
+	Branch                       string      `json:"branch"`
+	Code                         string      `json:"code"`
+	Country                      string      `json:"country"`
+	Region                       *string     `json:"region"`
+	City                         *string     `json:"city"`
+	Timezone                     string      `json:"timezone"`
+	AdminPhone                   string      `json:"admin_phone"`
+	PolicySettings               []byte      `json:"policy_settings"`
+	ScheduleMode                 string      `json:"schedule_mode"`
+	FaceVerificationRequired     bool        `json:"face_verification_required"`
+	AllowDeviceBiometricFallback bool        `json:"allow_device_biometric_fallback"`
+	ID                           pgtype.UUID `json:"id"`
 }
 
 func (q *Queries) UpdateOrganizationSettings(ctx context.Context, arg UpdateOrganizationSettingsParams) (Organization, error) {
@@ -397,6 +409,8 @@ func (q *Queries) UpdateOrganizationSettings(ctx context.Context, arg UpdateOrga
 		arg.AdminPhone,
 		arg.PolicySettings,
 		arg.ScheduleMode,
+		arg.FaceVerificationRequired,
+		arg.AllowDeviceBiometricFallback,
 		arg.ID,
 	)
 	var i Organization
@@ -423,6 +437,8 @@ func (q *Queries) UpdateOrganizationSettings(ctx context.Context, arg UpdateOrga
 		&i.Region,
 		&i.City,
 		&i.Timezone,
+		&i.FaceVerificationRequired,
+		&i.AllowDeviceBiometricFallback,
 	)
 	return i, err
 }

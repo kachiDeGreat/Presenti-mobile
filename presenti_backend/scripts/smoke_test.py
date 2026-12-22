@@ -6,13 +6,23 @@ Every user is created with a unique email so the script is re-runnable.
 """
 
 import json
+import os
 import re
 import sys
+import time
 import urllib.error
 import urllib.request
+import uuid
 
 API = "http://localhost:8000/api/v1"
 MAILPIT = "http://localhost:8025/api/v1"
+
+# Real face videos for the ONNX engine. When unset the script falls back to a
+# dummy file, which only the development engine accepts.
+# A challenge asks for two ordered actions (look_left/right/up/down); to run
+# against the real ONNX engine supply a clip per ordered pair, e.g.
+#   SMOKE_FACE_VIDEO_LOOK_LEFT_LOOK_RIGHT=/path/to/left_right.mp4
+FACE_ENROLL_VIDEO = os.environ.get("SMOKE_FACE_ENROLL_VIDEO", "")
 
 failures = []
 
@@ -34,6 +44,81 @@ def request(method, url, body=None, token=None):
             return err.code, json.loads(raw)
         except json.JSONDecodeError:
             return err.code, raw
+
+
+def multipart_request(method, url, fields, file_field, filename, content, token=None):
+    boundary = "----presenti" + uuid.uuid4().hex
+    chunks = []
+    for key, value in (fields or {}).items():
+        chunks.append(f"--{boundary}\r\n".encode())
+        chunks.append(f'Content-Disposition: form-data; name="{key}"\r\n\r\n'.encode())
+        chunks.append(str(value).encode())
+        chunks.append(b"\r\n")
+    chunks.append(f"--{boundary}\r\n".encode())
+    chunks.append(
+        f'Content-Disposition: form-data; name="{file_field}"; filename="{filename}"\r\n'.encode()
+    )
+    chunks.append(b"Content-Type: video/mp4\r\n\r\n")
+    chunks.append(content)
+    chunks.append(b"\r\n")
+    chunks.append(f"--{boundary}--\r\n".encode())
+    body = b"".join(chunks)
+
+    req = urllib.request.Request(url, data=body, method=method)
+    req.add_header("Content-Type", f"multipart/form-data; boundary={boundary}")
+    if token:
+        req.add_header("Authorization", f"Bearer {token}")
+
+    try:
+        with urllib.request.urlopen(req) as resp:
+            raw = resp.read().decode()
+            return resp.status, (json.loads(raw) if raw else None)
+    except urllib.error.HTTPError as err:
+        raw = err.read().decode()
+        try:
+            return err.code, json.loads(raw)
+        except json.JSONDecodeError:
+            return err.code, raw
+
+
+def read_video(path, fallback):
+    if path and os.path.exists(path):
+        with open(path, "rb") as handle:
+            return handle.read()
+    return fallback
+
+
+CHALLENGE_ACTIONS = ("look_left", "look_right", "look_up", "look_down")
+
+
+def video_for_challenge(challenge, fallback):
+    actions = challenge.get("actions", []) if isinstance(challenge, dict) else []
+    if len(actions) == 2:
+        key = "SMOKE_FACE_VIDEO_" + actions[0].upper() + "_" + actions[1].upper()
+        path = os.environ.get(key, "")
+        if path and os.path.exists(path):
+            return read_video(path, fallback)
+
+    # Single-action clips are still useful when a challenge asks for one.
+    if len(actions) == 1:
+        path = os.environ.get("SMOKE_FACE_VIDEO_" + actions[0].upper(), "")
+        if path and os.path.exists(path):
+            return read_video(path, fallback)
+
+    return fallback
+
+
+def wait_for_job(job_id, token, timeout=20.0):
+    """Poll GET /face/jobs/{id} until it leaves the pending state."""
+    deadline = time.time() + timeout
+    last_status = 0
+    last_body = None
+    while time.time() < deadline:
+        last_status, last_body = request("GET", f"{API}/face/jobs/{job_id}", token=token)
+        if last_status == 200 and isinstance(last_body, dict) and last_body.get("status") != "pending":
+            return last_status, last_body
+        time.sleep(0.15)
+    return last_status, last_body or {"status": "timeout"}
 
 
 def check(label, condition, detail=""):
@@ -308,6 +393,126 @@ def main():
     status, body = request("GET", f"{API}/organizations/{org_id}/members", token=worker_token)
     check("worker cannot list members", status == 403, f"got {status} {body}")
 
+    print("\n== face verification ==")
+    dummy_video = b"\x00\x00\x00\x18ftypmp42" + b"smoke-face-evidence" * 64
+    enroll_video = read_video(FACE_ENROLL_VIDEO, dummy_video)
+
+    status, body = multipart_request(
+        "POST", f"{API}/face/enroll", {}, "video", "evidence.mp4", enroll_video, token=worker_token
+    )
+    check("enroll without a challenge is rejected", status == 400, f"got {status} {body}")
+
+    status, enroll_challenge = request(
+        "POST", f"{API}/face/challenge", {"purpose": "enroll"}, token=worker_token
+    )
+    enroll_actions = enroll_challenge.get("actions", []) if isinstance(enroll_challenge, dict) else []
+    check(
+        "enroll challenge returns four distinct actions",
+        status == 201
+        and len(enroll_actions) == 4
+        and set(enroll_actions) == set(CHALLENGE_ACTIONS),
+        f"got {status} {enroll_challenge}",
+    )
+    enroll_challenge_id = (
+        enroll_challenge.get("challenge_id", "") if isinstance(enroll_challenge, dict) else ""
+    )
+
+    status, body = multipart_request(
+        "POST",
+        f"{API}/face/enroll",
+        {"challenge_id": enroll_challenge_id},
+        "video",
+        "evidence.mp4",
+        enroll_video,
+        token=worker_token,
+    )
+    check(
+        "face enroll accepts the job (202 pending)",
+        status == 202 and body.get("status") == "pending" and bool(body.get("job_id")),
+        f"got {status} {body}",
+    )
+    enroll_job_id = body.get("job_id", "") if isinstance(body, dict) else ""
+
+    status, body = multipart_request(
+        "POST",
+        f"{API}/face/enroll",
+        {"challenge_id": enroll_challenge_id},
+        "video",
+        "evidence.mp4",
+        enroll_video,
+        token=worker_token,
+    )
+    check("a used enroll challenge is rejected", status == 409, f"got {status} {body}")
+
+    status, enroll_result = wait_for_job(enroll_job_id, worker_token)
+    check(
+        "enroll job completes verified",
+        status == 200
+        and enroll_result.get("status") == "verified"
+        and enroll_result.get("enrolled") is True,
+        f"got {status} {enroll_result}",
+    )
+
+    status, body = request("GET", f"{API}/face/status", token=worker_token)
+    check("face status reports enrolled", status == 200 and body.get("enrolled") is True,
+          f"got {status} {body}")
+
+    status, challenge = request("POST", f"{API}/face/challenge", {}, token=worker_token)
+    challenge_actions = challenge.get("actions", []) if isinstance(challenge, dict) else []
+    check(
+        "face challenge returns two ordered directed actions",
+        status == 201
+        and bool(challenge.get("challenge_id"))
+        and isinstance(challenge_actions, list)
+        and len(challenge_actions) == 2
+        and len(set(challenge_actions)) == 2
+        and "look_straight" not in challenge_actions
+        and all(action in CHALLENGE_ACTIONS for action in challenge_actions),
+        f"got {status} {challenge}",
+    )
+    challenge_id = challenge.get("challenge_id", "") if isinstance(challenge, dict) else ""
+    verify_video = video_for_challenge(challenge, dummy_video)
+
+    status, verification = multipart_request(
+        "POST",
+        f"{API}/face/verify",
+        {"challenge_id": challenge_id},
+        "video",
+        "evidence.mp4",
+        verify_video,
+        token=worker_token,
+    )
+    check(
+        "face verify accepts the job (202 pending)",
+        status == 202 and verification.get("status") == "pending" and bool(verification.get("job_id")),
+        f"got {status} {verification}",
+    )
+    verify_job_id = verification.get("job_id", "") if isinstance(verification, dict) else ""
+
+    status, verify_result = wait_for_job(verify_job_id, worker_token)
+    check(
+        "verify job completes with a verification proof",
+        status == 200
+        and verify_result.get("status") == "verified"
+        and verify_result.get("verified") is True
+        and bool(verify_result.get("verification_id")),
+        f"got {status} {verify_result}",
+    )
+    face_verification_id = (
+        verify_result.get("verification_id", "") if isinstance(verify_result, dict) else ""
+    )
+
+    status, body = multipart_request(
+        "POST",
+        f"{API}/face/verify",
+        {"challenge_id": challenge_id},
+        "video",
+        "evidence.mp4",
+        verify_video,
+        token=worker_token,
+    )
+    check("a used challenge is rejected", status == 409, f"got {status} {body}")
+
     print("\n== presence + attendance ==")
     punch = {
         "organization_id": org_id,
@@ -315,12 +520,24 @@ def main():
         "latitude": 6.4478,
         "longitude": 3.4723,
         "device_id": f"device-{suffix}",
-        "face_verified": True,
-        "face_confidence": 0.97,
     }
+
+    status, body = request(
+        "POST",
+        f"{API}/attendance/clock-in",
+        {**punch, "client_punch_id": f"punch-no-face-{suffix}", "face_verified": True},
+        token=worker_token,
+    )
+    check("clock-in without face proof is rejected", status == 422, f"got {status} {body}")
+
+    punch["face_verification_id"] = face_verification_id
 
     status, record = request("POST", f"{API}/attendance/clock-in", punch, token=worker_token)
     check("clock-in inside geofence returns 201", status == 201, f"got {status} {record}")
+    check("clock-in records server face verification",
+          isinstance(record, dict) and record.get("faceVerified") is True
+          and record.get("faceVerificationId") == face_verification_id,
+          f"got {record}")
 
     status, replay = request("POST", f"{API}/attendance/clock-in", punch, token=worker_token)
     check("replayed punch is idempotent (201 same id)",
@@ -532,17 +749,76 @@ def main():
     check("shift worker joins", status == 201, f"got {status} {shift_member}")
     shift_member_id = shift_member.get("id") if isinstance(shift_member, dict) else None
 
-    def punch(punch_id, device):
+    # Face verification is mandatory by default for every organization.
+    status, shift_enroll_challenge = request(
+        "POST", f"{API}/face/challenge", {"purpose": "enroll"}, token=shift_token
+    )
+    shift_enroll_challenge_id = (
+        shift_enroll_challenge.get("challenge_id", "")
+        if isinstance(shift_enroll_challenge, dict)
+        else ""
+    )
+    status, body = multipart_request(
+        "POST",
+        f"{API}/face/enroll",
+        {"challenge_id": shift_enroll_challenge_id},
+        "video",
+        "evidence.mp4",
+        enroll_video,
+        token=shift_token,
+    )
+    shift_enroll_job_id = body.get("job_id", "") if isinstance(body, dict) else ""
+    status, shift_enroll_result = wait_for_job(shift_enroll_job_id, shift_token)
+    check(
+        "shift worker enrolls face",
+        status == 200 and shift_enroll_result.get("status") == "verified" and shift_enroll_result.get("enrolled") is True,
+        f"got {status} {shift_enroll_result}",
+    )
+    status, shift_challenge = request("POST", f"{API}/face/challenge", {}, token=shift_token)
+    shift_challenge_id = (
+        shift_challenge.get("challenge_id", "") if isinstance(shift_challenge, dict) else ""
+    )
+    shift_verify_video = video_for_challenge(shift_challenge, dummy_video)
+    status, shift_verification = multipart_request(
+        "POST",
+        f"{API}/face/verify",
+        {"challenge_id": shift_challenge_id},
+        "video",
+        "evidence.mp4",
+        shift_verify_video,
+        token=shift_token,
+    )
+    shift_verify_job_id = (
+        shift_verification.get("job_id", "") if isinstance(shift_verification, dict) else ""
+    )
+    status, shift_verify_result = wait_for_job(shift_verify_job_id, shift_token)
+    check(
+        "shift worker verifies face",
+        status == 200
+        and shift_verify_result.get("status") == "verified"
+        and shift_verify_result.get("verified") is True,
+        f"got {status} {shift_verify_result}",
+    )
+    shift_face_verification_id = (
+        shift_verify_result.get("verification_id", "")
+        if isinstance(shift_verify_result, dict)
+        else ""
+    )
+
+    def punch(punch_id, device, face_verification_id=None):
+        payload = {
+            "organization_id": shift_org_id,
+            "client_punch_id": punch_id,
+            "latitude": 6.4478,
+            "longitude": 3.4723,
+            "device_id": device,
+        }
+        if face_verification_id:
+            payload["face_verification_id"] = face_verification_id
         return request(
             "POST",
             f"{API}/attendance/clock-in",
-            {
-                "organization_id": shift_org_id,
-                "client_punch_id": punch_id,
-                "latitude": 6.4478,
-                "longitude": 3.4723,
-                "device_id": device,
-            },
+            payload,
             token=shift_token,
         )
 
@@ -558,7 +834,9 @@ def main():
     check("admin assigns a shift", status == 200 and body.get("assignedShiftId") == "MAIN",
           f"got {status} {body}")
 
-    status, body = punch(f"main-{suffix}", f"dev-shift-{suffix}")
+    status, body = punch(
+        f"main-{suffix}", f"dev-shift-{suffix}", shift_face_verification_id
+    )
     check("punch inside the assigned shift is accepted", status == 201, f"got {status} {body}")
 
     status, body = request(

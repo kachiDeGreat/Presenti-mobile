@@ -1,0 +1,72 @@
+# Face inference service image: Debian (glibc) so the official ONNX Runtime
+# Linux shared library can be loaded, plus ffmpeg for frame sampling.
+FROM golang:1.27-bookworm AS base
+
+WORKDIR /app
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    ffmpeg \
+    ca-certificates \
+    curl \
+    gcc \
+    libc6-dev \
+    python3 \
+    && rm -rf /var/lib/apt/lists/*
+
+ARG ORT_VERSION=1.32.0
+ARG TARGETARCH
+RUN case "$TARGETARCH" in \
+      amd64) ORT_ARCH=x64 ;; \
+      arm64) ORT_ARCH=aarch64 ;; \
+      *) echo "unsupported architecture: $TARGETARCH" >&2; exit 1 ;; \
+    esac \
+ && curl -fsSL -o /tmp/ort.tgz \
+      "https://github.com/microsoft/onnxruntime/releases/download/v${ORT_VERSION}/onnxruntime-linux-${ORT_ARCH}-${ORT_VERSION}.tgz" \
+ && mkdir -p /opt/onnxruntime \
+ && tar xzf /tmp/ort.tgz -C /opt/onnxruntime --strip-components=1 \
+ && rm /tmp/ort.tgz \
+ && echo "/opt/onnxruntime/lib" > /etc/ld.so.conf.d/onnxruntime.conf \
+ && ldconfig
+
+ENV CGO_ENABLED=1 \
+    FACE_ONNXRUNTIME_LIB=/opt/onnxruntime/lib/libonnxruntime.so \
+    LD_LIBRARY_PATH=/opt/onnxruntime/lib
+
+# Face models (YuNet detector + SFace embedding + MiniFAS anti-spoof) are
+# downloaded with SHA-256 verification and baked into the image, so the face
+# service is self-contained on any Docker host (macOS, Windows, Linux) with no
+# host ./models directory required.
+COPY scripts/download_face_models.sh /usr/local/bin/download_face_models.sh
+RUN chmod +x /usr/local/bin/download_face_models.sh \
+ && FACE_MODELS_DIR=/opt/presenti-models /usr/local/bin/download_face_models.sh \
+ && ls -la /opt/presenti-models
+
+ENV FACE_MODELS_DIR=/opt/presenti-models
+
+COPY go.mod go.sum ./
+RUN go mod download
+
+COPY . .
+
+# Dev: Air hot reload, ONNX engine enabled.
+FROM base AS dev
+
+RUN go install github.com/air-verse/air@latest
+ENV PATH="/go/bin:${PATH}"
+
+EXPOSE 8082
+
+CMD ["air", "-c", ".air.face.toml"]
+
+# Production binary (models mounted or copied by the deployment).
+FROM base AS runtime
+
+RUN CGO_ENABLED=1 go build -tags onnx -trimpath -ldflags="-s -w" -o /out/face ./cmd/face
+
+RUN useradd --create-home --shell /usr/sbin/nologin app \
+ && chown -R app:app /app /out
+USER app
+
+EXPOSE 8082
+
+CMD ["/out/face"]

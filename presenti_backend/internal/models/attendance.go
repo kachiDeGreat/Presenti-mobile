@@ -34,6 +34,7 @@ type Attendance struct {
 	BiometricVerified  bool       `json:"biometricVerified" db:"biometric_verified"`
 	FaceVerified       bool       `json:"faceVerified" db:"face_verified"`
 	FaceConfidence     *float64   `json:"faceConfidence,omitempty" db:"face_confidence"`
+	FaceVerificationID *uuid.UUID `json:"faceVerificationId,omitempty" db:"face_verification_id"`
 	ClientPunchID      string     `json:"clientPunchId" db:"client_punch_id"`
 	CreatedAt          time.Time  `json:"createdAt" db:"created_at"`
 }
@@ -56,6 +57,7 @@ type AttendanceResponse struct {
 	DeviceID           string     `json:"deviceId,omitempty"`
 	FaceVerified       bool       `json:"faceVerified"`
 	FaceConfidence     *float64   `json:"faceConfidence,omitempty"`
+	FaceVerificationID *uuid.UUID `json:"faceVerificationId,omitempty"`
 	ClientPunchID      string     `json:"clientPunchId"`
 	Status             string     `json:"status"`
 }
@@ -77,6 +79,7 @@ func (a *Attendance) ToResponse() AttendanceResponse {
 		DistanceMeters:     a.DistanceMeters,
 		FaceVerified:       a.FaceVerified,
 		FaceConfidence:     a.FaceConfidence,
+		FaceVerificationID: a.FaceVerificationID,
 		ClientPunchID:      a.ClientPunchID,
 		Status:             "SYNCED",
 	}

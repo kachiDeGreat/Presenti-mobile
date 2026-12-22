@@ -360,6 +360,312 @@
                 }
             }
         },
+        "/face/challenge": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Issues a short-lived (5 minute), single-use, user-bound ordered action challenge. purpose=verify (default) returns 2 actions for clock-in verification; purpose=enroll returns all 4 actions for face enrollment. look_straight is the implicit alignment precondition, never issued.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Face"
+                ],
+                "summary": "Create a face challenge",
+                "parameters": [
+                    {
+                        "description": "Challenge purpose: verify (default) or enroll",
+                        "name": "request",
+                        "in": "body",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.FaceChallengeRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "201": {
+                        "description": "Challenge: challenge_id, ordered actions (2 for verify, 4 for enroll), expires_in seconds",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": true
+                        }
+                    },
+                    "400": {
+                        "description": "Invalid request or purpose",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/face/enroll": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Consumes a purpose=enroll challenge (4 ordered actions) and a video showing straight -\u003e each prompted action, stores the evidence and enqueues asynchronous analysis. Poll GET /face/jobs/{id} for the outcome (status verified + enrolled=true, or rejected with reason).",
+                "consumes": [
+                    "multipart/form-data"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Face"
+                ],
+                "summary": "Start a face enrollment job",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Enroll challenge ID from POST /face/challenge with purpose=enroll",
+                        "name": "challenge_id",
+                        "in": "formData",
+                        "required": true
+                    },
+                    {
+                        "type": "file",
+                        "description": "Video (max 10s) of the straight preamble followed by the 4 prompted actions",
+                        "name": "video",
+                        "in": "formData",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "202": {
+                        "description": "Job accepted: job_id, status=pending",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": true
+                        }
+                    },
+                    "400": {
+                        "description": "Invalid evidence or challenge",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    },
+                    "409": {
+                        "description": "Challenge already used",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    },
+                    "413": {
+                        "description": "Evidence too large",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    },
+                    "503": {
+                        "description": "Face service unavailable",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/face/enrollment": {
+            "delete": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Removes the authenticated account's biometric template and cached enrollment flag.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Face"
+                ],
+                "summary": "Delete face enrollment",
+                "responses": {
+                    "200": {
+                        "description": "Deleted",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": true
+                        }
+                    }
+                }
+            }
+        },
+        "/face/jobs/{id}": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Polls an enroll/verify job. status=verified carries verification_id (verify, for clock-in) or enrolled=true (enroll); status=rejected has a reason; status=failed means inference failed after retries.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Face"
+                ],
+                "summary": "Face job status",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Job ID returned by /face/enroll or /face/verify",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "Job status",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": true
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    },
+                    "404": {
+                        "description": "Job not found",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/face/status": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Reports whether the authenticated account has an enrolled face template.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Face"
+                ],
+                "summary": "Face enrollment status",
+                "responses": {
+                    "200": {
+                        "description": "Status",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": true
+                        }
+                    }
+                }
+            }
+        },
+        "/face/verify": {
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Consumes a purpose=verify challenge and uploaded video, stores the evidence and enqueues asynchronous analysis. Poll GET /face/jobs/{id}: when status=verified the response carries a short-lived single-use verification_id for attendance clock-in.",
+                "consumes": [
+                    "multipart/form-data"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Face"
+                ],
+                "summary": "Start a face verification job",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Verify challenge ID from POST /face/challenge with purpose=verify",
+                        "name": "challenge_id",
+                        "in": "formData",
+                        "required": true
+                    },
+                    {
+                        "type": "file",
+                        "description": "Video showing the straight preamble then the 2 prompted actions",
+                        "name": "video",
+                        "in": "formData",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "202": {
+                        "description": "Job accepted: job_id, status=pending",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": true
+                        }
+                    },
+                    "400": {
+                        "description": "Invalid request or challenge",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    },
+                    "409": {
+                        "description": "Challenge already used",
+                        "schema": {
+                            "type": "object",
+                            "additionalProperties": {
+                                "type": "string"
+                            }
+                        }
+                    }
+                }
+            }
+        },
         "/forgot-password": {
             "post": {
                 "description": "Sends a single-use password reset link if the account exists. Always returns 200 to avoid account enumeration.",
@@ -2267,7 +2573,11 @@
                     "maximum": 1,
                     "minimum": 0
                 },
+                "face_verification_id": {
+                    "type": "string"
+                },
                 "face_verified": {
+                    "description": "Deprecated client claims: kept for legacy orgs that disable face\nverification; never authoritative when face verification is required.",
                     "type": "boolean"
                 },
                 "latitude": {
@@ -2407,6 +2717,18 @@
                 }
             }
         },
+        "handlers.FaceChallengeRequest": {
+            "type": "object",
+            "properties": {
+                "purpose": {
+                    "type": "string",
+                    "enum": [
+                        "verify",
+                        "enroll"
+                    ]
+                }
+            }
+        },
         "handlers.GeoInput": {
             "type": "object",
             "required": [
@@ -2533,6 +2855,9 @@
                 "timezone"
             ],
             "properties": {
+                "allow_device_biometric_fallback": {
+                    "type": "boolean"
+                },
                 "branch": {
                     "type": "string",
                     "maxLength": 120
@@ -2550,6 +2875,9 @@
                     "type": "string",
                     "maxLength": 56,
                     "minLength": 2
+                },
+                "face_verification_required": {
+                    "type": "boolean"
                 },
                 "name": {
                     "type": "string",
@@ -2596,6 +2924,9 @@
                 },
                 "faceConfidence": {
                     "type": "number"
+                },
+                "faceVerificationId": {
+                    "type": "string"
                 },
                 "faceVerified": {
                     "type": "boolean"
@@ -2773,6 +3104,9 @@
                 "adminPhone": {
                     "type": "string"
                 },
+                "allowDeviceBiometricFallback": {
+                    "type": "boolean"
+                },
                 "beaconConfig": {
                     "$ref": "#/definitions/models.BeaconConfig"
                 },
@@ -2799,6 +3133,9 @@
                     "items": {
                         "type": "string"
                     }
+                },
+                "faceVerificationRequired": {
+                    "type": "boolean"
                 },
                 "geoFallback": {
                     "$ref": "#/definitions/models.GeoFallback"

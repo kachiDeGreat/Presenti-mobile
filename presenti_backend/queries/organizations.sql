@@ -63,6 +63,8 @@ SET
     admin_phone = sqlc.arg(admin_phone),
     policy_settings = sqlc.arg(policy_settings),
     schedule_mode = sqlc.arg(schedule_mode),
+    face_verification_required = sqlc.arg(face_verification_required),
+    allow_device_biometric_fallback = sqlc.arg(allow_device_biometric_fallback),
     updated_at = CURRENT_TIMESTAMP
 WHERE id = sqlc.arg(id)
 RETURNING *;

@@ -1,11 +1,15 @@
 package config
 
 import (
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/hex"
 	"fmt"
 	"log/slog"
 	"os"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/joho/godotenv"
 )
@@ -51,6 +55,20 @@ type Config struct {
 	MaxBodyBytes       int64
 
 	RateLimits RateLimits
+
+	// Face verification (server-authoritative, separate inference service).
+	FaceServiceURL         string
+	FaceInternalToken      string
+	FaceEncryptionKey      []byte
+	FaceModelVersion       string
+	FaceMatchThreshold     float64
+	FaceLivenessThreshold  float64
+	FaceMaxUploadBytes     int64
+	FaceChallengeTTL       time.Duration
+	FaceVerificationTTL    time.Duration
+	FaceChallengePerMinute int
+	FaceVerifyPerMinute    int
+	FaceEnrollPerHour      int
 }
 
 func (c *Config) IsProduction() bool {
@@ -133,6 +151,70 @@ func Load() (*Config, error) {
 		return nil, fmt.Errorf("OTP_SECRET must be set and at least 32 bytes")
 	}
 
+	faceKeyRaw := strings.TrimSpace(os.Getenv("FACE_ENCRYPTION_KEY"))
+	if faceKeyRaw == "" {
+		if strings.EqualFold(env, "production") {
+			return nil, fmt.Errorf("FACE_ENCRYPTION_KEY must be set in production")
+		}
+		// Development-only deterministic key so local runs and tests work
+		// without storing a secret in the repo.
+		sum := sha256.Sum256([]byte("presenti-dev-face-key:" + otpSecret))
+		faceKeyRaw = hex.EncodeToString(sum[:])
+	}
+	faceKey, err := decodeFaceKey(faceKeyRaw)
+	if err != nil {
+		return nil, err
+	}
+
+	faceMatchThreshold, err := envFloat("FACE_MATCH_THRESHOLD", 0.363)
+	if err != nil {
+		return nil, err
+	}
+	faceLivenessThreshold, err := envFloat("FACE_LIVENESS_THRESHOLD", 0.75)
+	if err != nil {
+		return nil, err
+	}
+
+	faceMaxUploadBytes := int64(8 << 20)
+	if raw := strings.TrimSpace(os.Getenv("FACE_MAX_UPLOAD_BYTES")); raw != "" {
+		parsed, err := strconv.ParseInt(raw, 10, 64)
+		if err != nil || parsed <= 0 {
+			return nil, fmt.Errorf("invalid FACE_MAX_UPLOAD_BYTES: %q", raw)
+		}
+		faceMaxUploadBytes = parsed
+	}
+
+	faceChallengeTTL, err := envSeconds("FACE_CHALLENGE_TTL_SECONDS", 300)
+	if err != nil {
+		return nil, err
+	}
+	faceVerificationTTL, err := envSeconds("FACE_VERIFICATION_TTL_SECONDS", 120)
+	if err != nil {
+		return nil, err
+	}
+
+	faceChallengePerMinute := 30
+	if strings.EqualFold(env, "production") {
+		faceChallengePerMinute = 10
+	}
+	if faceChallengePerMinute, err = envInt("FACE_CHALLENGE_PER_MINUTE", faceChallengePerMinute); err != nil {
+		return nil, err
+	}
+	faceVerifyPerMinute := 30
+	if strings.EqualFold(env, "production") {
+		faceVerifyPerMinute = 10
+	}
+	if faceVerifyPerMinute, err = envInt("FACE_VERIFY_PER_MINUTE", faceVerifyPerMinute); err != nil {
+		return nil, err
+	}
+	faceEnrollPerHour := 30
+	if strings.EqualFold(env, "production") {
+		faceEnrollPerHour = 10
+	}
+	if faceEnrollPerHour, err = envInt("FACE_ENROLL_PER_HOUR", faceEnrollPerHour); err != nil {
+		return nil, err
+	}
+
 	dbURL := firstNonEmpty(os.Getenv("DATABASE_URL"), os.Getenv("DB_URL"))
 	if dbURL == "" {
 		return nil, fmt.Errorf("DATABASE_URL is required")
@@ -158,9 +240,35 @@ func Load() (*Config, error) {
 		EnableSwagger:      enableSwagger,
 		MaxBodyBytes:       maxBodyBytes,
 		RateLimits:         rateLimits,
+
+		FaceServiceURL:         firstNonEmpty(os.Getenv("FACE_SERVICE_URL"), "http://127.0.0.1:8082"),
+		FaceInternalToken:      os.Getenv("FACE_INTERNAL_TOKEN"),
+		FaceEncryptionKey:      faceKey,
+		FaceModelVersion:       firstNonEmpty(os.Getenv("FACE_MODEL_VERSION"), "yunet-2026may+sface-2021dec+minifas-128-v1"),
+		FaceMatchThreshold:     faceMatchThreshold,
+		FaceLivenessThreshold:  faceLivenessThreshold,
+		FaceMaxUploadBytes:     faceMaxUploadBytes,
+		FaceChallengeTTL:       faceChallengeTTL,
+		FaceVerificationTTL:    faceVerificationTTL,
+		FaceChallengePerMinute: faceChallengePerMinute,
+		FaceVerifyPerMinute:    faceVerifyPerMinute,
+		FaceEnrollPerHour:      faceEnrollPerHour,
 	}
 
 	return config, nil
+}
+
+// decodeFaceKey accepts a 64-char hex string or standard base64 encoding of a
+// 32-byte AES-256 key.
+func decodeFaceKey(raw string) ([]byte, error) {
+	if decoded, err := hex.DecodeString(raw); err == nil && len(decoded) == 32 {
+		return decoded, nil
+	}
+	if decoded, err := base64.StdEncoding.DecodeString(raw); err == nil && len(decoded) == 32 {
+		return decoded, nil
+	}
+
+	return nil, fmt.Errorf("FACE_ENCRYPTION_KEY must be 32 bytes as 64-char hex or base64")
 }
 
 func splitList(raw string) []string {
@@ -217,6 +325,29 @@ func envInt(key string, fallback int) (int, error) {
 	}
 
 	return value, nil
+}
+
+func envFloat(key string, fallback float64) (float64, error) {
+	raw := strings.TrimSpace(os.Getenv(key))
+	if raw == "" {
+		return fallback, nil
+	}
+
+	value, err := strconv.ParseFloat(raw, 64)
+	if err != nil {
+		return 0, fmt.Errorf("invalid %s: %q", key, raw)
+	}
+
+	return value, nil
+}
+
+func envSeconds(key string, fallback int) (time.Duration, error) {
+	value, err := envInt(key, fallback)
+	if err != nil {
+		return 0, err
+	}
+
+	return time.Duration(value) * time.Second, nil
 }
 
 func defaultRateLimits(env string) RateLimits {

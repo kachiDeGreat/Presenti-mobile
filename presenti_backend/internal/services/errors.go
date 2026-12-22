@@ -64,6 +64,35 @@ var (
 	ErrFacePhotoTooLarge         = errors.New("face photo must be smaller than 950000 bytes")
 )
 
+// Server-side face verification errors.
+var (
+	ErrFaceNotEnrolled          = errors.New("no face enrollment found for this account")
+	ErrFaceChallengeInvalid     = errors.New("invalid face verification challenge")
+	ErrFaceChallengeExpired     = errors.New("face verification challenge has expired; request a new one")
+	ErrFaceChallengeConsumed    = errors.New("face verification challenge has already been used")
+	ErrFaceVerificationInvalid  = errors.New("face verification is invalid or expired; scan again")
+	ErrFaceVerificationRequired = errors.New("face verification is required for clock-in")
+	ErrFaceInferenceFailed      = errors.New("face verification service is unavailable; try again")
+	ErrFaceInvalidEvidence      = errors.New("a video evidence file is required")
+	ErrFaceEvidenceTooLarge     = errors.New("video evidence exceeds the allowed size")
+	ErrFaceInvalidPurpose       = errors.New("challenge purpose must be verify or enroll")
+	ErrFaceJobNotFound          = errors.New("face job not found")
+)
+
+// FaceRejectedError describes a completed verify/enroll attempt that the server
+// rejected (liveness, mismatch, no face, low quality, failed challenge actions).
+type FaceRejectedError struct {
+	Reason  string
+	Message string
+}
+
+func (e *FaceRejectedError) Error() string {
+	if e.Message != "" {
+		return e.Message
+	}
+	return e.Reason
+}
+
 // WindowError carries the human readable reason a punch was refused so the
 // handler can surface it without leaking internals.
 type WindowError struct {

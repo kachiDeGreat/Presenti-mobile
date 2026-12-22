@@ -29,8 +29,11 @@ type ClockInRequest struct {
 	DeviceID          string   `json:"device_id" binding:"omitempty,max=128"`
 	PunchedAt         string   `json:"punched_at" binding:"omitempty"`
 	BiometricVerified bool     `json:"biometric_verified"`
-	FaceVerified      bool     `json:"face_verified"`
-	FaceConfidence    *float64 `json:"face_confidence" binding:"omitempty,min=0,max=1"`
+	// Deprecated client claims: kept for legacy orgs that disable face
+	// verification; never authoritative when face verification is required.
+	FaceVerified       bool     `json:"face_verified"`
+	FaceConfidence     *float64 `json:"face_confidence" binding:"omitempty,min=0,max=1"`
+	FaceVerificationID string   `json:"face_verification_id" binding:"omitempty,uuid"`
 }
 
 // ClockIn godoc
@@ -329,16 +332,17 @@ func toPunchInput(req ClockInRequest) (services.PunchInput, error) {
 	}
 
 	return services.PunchInput{
-		OrganizationID:    req.OrganizationID,
-		ClientPunchID:     req.ClientPunchID,
-		Latitude:          req.Latitude,
-		Longitude:         req.Longitude,
-		BSSID:             req.BSSID,
-		DeviceID:          req.DeviceID,
-		PunchedAt:         punchedAt,
-		BiometricVerified: req.BiometricVerified,
-		FaceVerified:      req.FaceVerified,
-		FaceConfidence:    req.FaceConfidence,
+		OrganizationID:     req.OrganizationID,
+		ClientPunchID:      req.ClientPunchID,
+		Latitude:           req.Latitude,
+		Longitude:          req.Longitude,
+		BSSID:              req.BSSID,
+		DeviceID:           req.DeviceID,
+		PunchedAt:          punchedAt,
+		BiometricVerified:  req.BiometricVerified,
+		FaceVerified:       req.FaceVerified,
+		FaceConfidence:     req.FaceConfidence,
+		FaceVerificationID: req.FaceVerificationID,
 	}, nil
 }
 
